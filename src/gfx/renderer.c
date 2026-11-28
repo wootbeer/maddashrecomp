@@ -6645,6 +6645,30 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     continue;
                 a = prev->vconsts[pc->vu.info[2]];
                 b = cur->vconsts[c->vu.info[2]];
+                {   /* Only one of the same thing: every register it reads
+                     * within a tenth (a model's other detail level has the
+                     * same transform and bones). Mad Dash's characters share
+                     * programs and textures between their parts: paired
+                     * with another one's part by nearest alone, a part was
+                     * blended toward that one's bones and its vertices flew
+                     * for an in-between frame (flicker in the first level). */
+                    bool same = true;
+                    for (int q = 0; q < 192 && same; q++) {
+                        float dq = 0.0f, mq = 0.0f;
+                        if (!(c->consts_read[q >> 3] >> (q & 7) & 1))
+                            continue;
+                        for (int e = 0; e < 4; e++) {
+                            float x = a[4 * q + e], y = b[4 * q + e];
+                            if (!(SDL_fabsf(x) < 1e6f && SDL_fabsf(y) < 1e6f))
+                                continue;
+                            dq += SDL_fabsf(x - y);
+                            mq += SDL_fabsf(x) + SDL_fabsf(y);
+                        }
+                        same = dq <= 0.1f * mq + 1e-3f;
+                    }
+                    if (!same)
+                        continue;
+                }
                 for (int e = 0; e < 192 * 4; e++)
                     if ((c->consts_read[e >> 5] >> ((e >> 2) & 7) & 1) && SDL_fabsf(a[e]) < 1e6f &&
                         SDL_fabsf(b[e]) < 1e6f)
