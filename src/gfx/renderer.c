@@ -965,6 +965,7 @@ static uint32_t async_skipped;
 /* replay, for the log: this picture's draws, those left out with no
  * vertices and with no pipeline (pipelines building: async_skipped). */
 static uint32_t pic_draws, pic_novert, pic_nopipe;
+static bool pic_bad;        /* the picture left out half its draws or more (draw_frame_main redraws) */
 static bg_job *bg_todo, *bg_done;
 static uint32_t bg_ntodo, bg_cap_todo, bg_ndone, bg_cap_done;
 static uint32_t pipe_gen;                 /* the quality settings pipelines are made for */
@@ -4747,10 +4748,18 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             win = F->frame;
             logs = 0;
         }
+        uint32_t nvsh = 0, nvout = 0;
+        for (uint32_t k = 0; k < F->ncmds; k++)
+            if (F->cmds[k].kind == CMD_DRAW && F->cmds[k].vsh) {
+                nvsh++;
+                nvout += F->cmds[k].vout_base >= 0;
+            }
+        pic_bad = pic_draws >= 20 && out * 2 >= pic_draws;
         if (pic_draws >= 20 && out * 4 >= pic_draws && logs++ < 10)
             SDL_Log("gfx: frame %llu %s left out %u of %u draws: %u pipelines building, %u no pipeline, %u no "
-                    "vertices", (unsigned long long)F->frame, P ? "(in between)" : "(as drawn)", out, pic_draws,
-                    building, pic_nopipe, pic_novert);
+                    "vertices; pre-pass outputs for %u of %u program draws%s", (unsigned long long)F->frame,
+                    P ? "(in between)" : "(as drawn)", out, pic_draws, building, pic_nopipe, pic_novert, nvout,
+                    nvsh, pic_bad && P ? "; shown as the frame before instead" : "");
     }
     if (bloom_at == F->ncmds && replay_limit >= F->ncmds)     /* the last 3D draw was the frame's last command */
         bloom_pass(cmd, bloom);
@@ -7460,7 +7469,21 @@ static void draw_frame_main(frame_data *f, frame_data *prev, float t)
     {
         Uint64 r0 = SDL_GetTicksNS();
         prof_frame = prof_on;
+        pic_bad = false;
         replay(cmd);
+        if (pic_bad && prev && !prof_frame) {
+            /* Most of it left out (the owner's flashes: a cyan picture):
+             * the frame before as it was drawn, its pipelines made. */
+            frame_data *keep_f = F, *keep_p = P;
+            float keep_blend = blend;
+            F = prev;
+            P = NULL;
+            blend = 1.0f;
+            replay(cmd);
+            F = keep_f;
+            P = keep_p;
+            blend = keep_blend;
+        }
         if (prof_frame)
             cmd = prof_cmd_out;     /* the profile submitted the passes before */
         present_pass(cmd);
