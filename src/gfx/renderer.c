@@ -56,6 +56,11 @@ static Uint32 ls_w, ls_h;
 static bool ls_draw;            /* present_to_window: into ls_tex, not the window */
 static bool ls_drawn;           /* ... and it drew a picture there */
 static SDL_GPUTexture *frame_color, *frame_depth, *white;
+/* The other picture (no MSAA only): each picture is drawn into the one not
+ * shown last, and one with draws left out while their pipelines are made
+ * keeps the last complete one on screen (draw_frame_main). */
+static SDL_GPUTexture *frame_alt;
+static void make_frame_alt(void);
 static SDL_GPUTextureFormat depth_format;
 static int frame_w, frame_h;
 static uint64_t frames;
@@ -965,7 +970,8 @@ static uint32_t async_skipped;
 /* replay, for the log: this picture's draws, those left out with no
  * vertices and with no pipeline (pipelines building: async_skipped). */
 static uint32_t pic_draws, pic_novert, pic_nopipe;
-static bool pic_bad;        /* the picture left out half its draws or more (draw_frame_main redraws) */
+static bool pic_bad;        /* the picture left out half its draws or more (for the log) */
+static uint32_t pic_building;   /* draws it left out while their pipelines are made */
 static bg_job *bg_todo, *bg_done;
 static uint32_t bg_ntodo, bg_cap_todo, bg_ndone, bg_cap_done;
 static uint32_t pipe_gen;                 /* the quality settings pipelines are made for */
@@ -2034,6 +2040,28 @@ static bool make_target(Uint32 w, Uint32 h, SDL_GPUTexture **color, SDL_GPUTextu
     return make_target_as(w, h, color, depth, ms, false);
 }
 
+static uint32_t held_pictures;  /* pictures that kept the last complete one (the log) */
+static void clear_texture(SDL_GPUTexture *t, SDL_GPUTexture *ms);
+
+/* frame_alt at frame_color's size (MSAA off), or none. */
+static void make_frame_alt(void)
+{
+    SDL_GPUTexture *d = NULL, *m = NULL;
+    if (frame_alt)
+        SDL_ReleaseGPUTexture(dev, frame_alt);
+    frame_alt = NULL;
+    if (!frame_color || frame_ms)
+        return;
+    if (!make_target((Uint32)sc(frame_w), (Uint32)sc(frame_h), &frame_alt, &d, &m))
+        frame_alt = NULL;
+    if (d)
+        SDL_ReleaseGPUTexture(dev, d);
+    if (m)
+        SDL_ReleaseGPUTexture(dev, m);
+    if (frame_alt)
+        clear_texture(frame_alt, NULL);
+}
+
 /* Clear a new target to black, its multisampled buffer too. */
 static void clear_texture(SDL_GPUTexture *t, SDL_GPUTexture *ms)
 {
@@ -2644,6 +2672,7 @@ static void apply_quality(void)
     }
     clear_texture(frame_color, frame_ms);
     frame_stale = false;
+    make_frame_alt();
     /* Each target again at the new size, kept in the list so this frame's
      * draws still find them as targets, not as textures in guest memory. */
     for (int i = 0; i < ntargets; i++) {
@@ -3078,6 +3107,7 @@ static bool init_here(int width, int height)
     choose_quality();
     if (!make_target((Uint32)sc(width), (Uint32)sc(height), &frame_color, &frame_depth, &frame_ms))
         frame_color = NULL;
+    make_frame_alt();
 
     SDL_zero(ti);
     ti.type = SDL_GPU_TEXTURETYPE_2D;
@@ -4742,6 +4772,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
          * a cyan frame, the scene as flat shapes, interpolating only):
          * how many draws, and why. */
         uint32_t building = async_skipped - skipped0, out = building + pic_novert + pic_nopipe;
+        pic_building = building;
         static uint64_t win;
         static uint32_t logs;
         if (F->frame >= win + 600) {
@@ -4759,7 +4790,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             SDL_Log("gfx: frame %llu %s left out %u of %u draws: %u pipelines building, %u no pipeline, %u no "
                     "vertices; pre-pass outputs for %u of %u program draws%s", (unsigned long long)F->frame,
                     P ? "(in between)" : "(as drawn)", out, pic_draws, building, pic_nopipe, pic_novert, nvout,
-                    nvsh, pic_bad && P ? "; shown as the frame before instead" : "");
+                    nvsh, "");
     }
     if (bloom_at == F->ncmds && replay_limit >= F->ncmds)     /* the last 3D draw was the frame's last command */
         bloom_pass(cmd, bloom);
@@ -7469,20 +7500,36 @@ static void draw_frame_main(frame_data *f, frame_data *prev, float t)
     {
         Uint64 r0 = SDL_GetTicksNS();
         prof_frame = prof_on;
+        /* Drawn into the other picture; one with draws left out while
+         * their pipelines are made (AMD's driver makes them in the
+         * background) is not shown: the last complete one stays, up to
+         * 100 ms. The owner's flashes, interpolating: whole pictures of the
+         * clear alone, or most of the scene missing, as a new effect's
+         * pipelines were made. */
+        static Uint64 held_since;
+        bool can_hold = frame_alt && !frame_ms && !shot && !prof_frame && !(f->frame == capture_frame);
+        if (can_hold) {
+            SDL_GPUTexture *t = frame_color;
+            frame_color = frame_alt;
+            frame_alt = t;
+        }
         pic_bad = false;
+        pic_building = 0;
         replay(cmd);
-        if (pic_bad && prev && !prof_frame) {
-            /* Most of it left out (the owner's flashes: a cyan picture):
-             * the frame before as it was drawn, its pipelines made. */
-            frame_data *keep_f = F, *keep_p = P;
-            float keep_blend = blend;
-            F = prev;
-            P = NULL;
-            blend = 1.0f;
-            replay(cmd);
-            F = keep_f;
-            P = keep_p;
-            blend = keep_blend;
+        if (can_hold) {
+            Uint64 now = SDL_GetTicksNS();
+            if (pic_building == 0) {
+                held_since = 0;
+            } else {
+                if (!held_since)
+                    held_since = now;
+                if (now - held_since < 100000000ull) {
+                    SDL_GPUTexture *t = frame_color;     /* the last complete one again */
+                    frame_color = frame_alt;
+                    frame_alt = t;
+                    held_pictures++;
+                }
+            }
         }
         if (prof_frame)
             cmd = prof_cmd_out;     /* the profile submitted the passes before */
@@ -7850,12 +7897,15 @@ void mdr_gfx_main_loop(void)
             if (++log_n % 5 == 0)
                 SDL_Log("main: %.0f fps on screen, %.0f game frames; per second %.0f ms pairing%s, %.0f ms recording, "
                         "%.0f ms waiting for the window, %.0f ms submitting; GPU about %.1f ms a frame; blending %s "
-                        "(motion off by %.1f ms a picture on average, %u pictures by over 4 ms; %.1f ms behind)",
+                        "(motion off by %.1f ms a picture on average, %u pictures by over 4 ms; %.1f ms behind); "
+                        "%u pictures held while pipelines were made",
                         shown, games, main_match_ns / 1e6 / secs, pair_thread ? " (its own thread)" : "",
                         main_record_ns / 1e6 / secs, main_wait_ns / 1e6 / secs, main_submit_ns / 1e6 / secs,
                         gpu_frames ? gpu_busy_ns / 1e6 / gpu_frames : 0.0,
                         !want ? "off" : interp_ok ? "on" : "held off",
-                        motion_n ? motion_err_ns / motion_n / 1e6 : 0.0, motion_bad, show_delay / 1e6);
+                        motion_n ? motion_err_ns / motion_n / 1e6 : 0.0, motion_bad, show_delay / 1e6,
+                        held_pictures);
+            held_pictures = 0;
             main_record_ns = main_wait_ns = main_submit_ns = gpu_busy_ns = main_match_ns = 0;
             motion_err_ns = 0.0;
             motion_n = motion_bad = 0;
