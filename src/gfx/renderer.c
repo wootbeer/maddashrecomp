@@ -4639,6 +4639,19 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 rec.sc_set = true;
             }
         }
+        for (int k = 0; k < 4; k++) {
+            /* Never a null texture (nor sampler, below): a render target not made (or
+             * lost), or a copy of the target that failed, crashed SDL's
+             * Vulkan binding (the owner, the first level, interpolating). */
+            if (!tsb[k].texture) {
+                static int said;
+                if (said < 3 && ++said)
+                    SDL_Log("gfx: a draw's texture %d was missing (cmd %u): drawn white", k, i);
+                tsb[k].texture = white;
+            }
+        }
+        if (!tsb[0].sampler || !tsb[1].sampler || !tsb[2].sampler || !tsb[3].sampler)
+            continue;           /* no sampler could be made: the draw is skipped */
         if (!rec.tsb_set || memcmp(rec.tsb, tsb, sizeof rec.tsb)) {
             SDL_BindGPUFragmentSamplers(pass, 0, tsb, 4);
             memcpy(rec.tsb, tsb, sizeof rec.tsb);
