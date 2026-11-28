@@ -5748,6 +5748,9 @@ static float draw_distance(const frame_data *pf, const command *pc, const frame_
         }
         return e;
     }
+    if (c->vsh && (c->vu.info[2] < 0 || (uint32_t)c->vu.info[2] + 192 > cf->nvconsts ||
+                   pc->vu.info[2] < 0 || (uint32_t)pc->vu.info[2] + 192 > pf->nvconsts))
+        return 3.4e38f;     /* constants outside the frame's: never near */
     if (c->vsh) {
         /* Only the registers the program reads: the file is shared, and the
          * rest hold whatever the draws before left (episode 4's four alike
@@ -6391,6 +6394,9 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     c->pair_prev = pk[i + order[k]].cmd;
                 } else if (c->vsh && pc->vsh) {
                     bool same_in = true, regs_jumped = false;
+                    if (c->vu.info[2] < 0 || (uint32_t)c->vu.info[2] + 192 > cur->nvconsts ||
+                        pc->vu.info[2] < 0 || (uint32_t)pc->vu.info[2] + 192 > prev->nvconsts)
+                        continue;   /* constants outside the frame's: not blended */
                     if (SDL_fabsf(c->anchor[3] - 1.0f) < 1e-4f && SDL_fabsf(c->anchor[7] - 1.0f) < 1e-4f &&
                         SDL_fabsf(pc->anchor[3] - 1.0f) < 1e-4f && SDL_fabsf(pc->anchor[7] - 1.0f) < 1e-4f) {
                         /* Screen space (2D: the race's HUD and text): not
@@ -6728,6 +6734,11 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 if (pc->kind != CMD_DRAW || !pc->vsh || taken[q] || tp[q] != tc[k] ||
                     pc->vu.info[0] != c->vu.info[0] || pc->vu.info[1] != c->vu.info[1] ||
                     pc->draw.tex[0].data != c->draw.tex[0].data)
+                    continue;
+                /* Both draws' constants within their frames' (a crash here
+                 * read past the frame before's). */
+                if (pc->vu.info[2] < 0 || (uint32_t)pc->vu.info[2] + 192 > prev->nvconsts ||
+                    c->vu.info[2] < 0 || (uint32_t)c->vu.info[2] + 192 > cur->nvconsts)
                     continue;
                 a = prev->vconsts[pc->vu.info[2]];
                 b = cur->vconsts[c->vu.info[2]];
