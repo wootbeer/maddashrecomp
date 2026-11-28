@@ -1980,6 +1980,7 @@ static float rows_anchor(const text_rows *t, float tol)
 
 static bool want_text_anchor;   /* submit_draw: the next vsh_gpu_job finds it (text_anchor) */
 static float text_anchor;       /* pixels */
+static int text_rows_n;         /* and how many rows it has (one: a single line, see line_anchor) */
 
 static void vsh_gpu_job(const mdr_vsh_program *p, uint32_t base, uint32_t stride, uint32_t first,
                         uint32_t count, mdr_gpu_vsh *g)
@@ -2067,6 +2068,7 @@ static void vsh_gpu_job(const mdr_vsh_program *p, uint32_t base, uint32_t stride
                     rows_add(&t, out[VSH_OPOS][0], out[VSH_OPOS][1]);
                 }
                 text_anchor = t.n ? rows_anchor(&t, 1.5f) : (g->span[0] + g->span[1]) * 0.5f;
+                text_rows_n = t.n;
             }
         }
     }
@@ -2325,9 +2327,12 @@ static wide_set wide_now, wide_last;
 
 static void boxes_frame(void);
 
+static void lines_frame(void);
+
 static void wide_frame(void)
 {
     boxes_frame();
+    lines_frame();
     wide_last = wide_now;
     wide_now.n = 0;
     race_last = race_now;
@@ -2405,7 +2410,42 @@ static bool queued_quads(const mdr_draw *d)
 
 static bool camera_placed(const mdr_draw *d, uint32_t count)
 {
-    return queued_quads(d) && count >= 8;
+    (void)count;
+    return queued_quads(d);
+}
+
+/* Lines of camera-placed text, this frame's and the last's (pixels): a
+ * line whose left edge another line shares (at another height, of another
+ * width) is a left-aligned column (Music Options' titles, each its own
+ * draw); the right edge likewise; else its middle. */
+#define LINES_MAX 64
+static struct { float lo[LINES_MAX], hi[LINES_MAX], y[LINES_MAX]; int n; } lines_now, lines_last;
+
+static void lines_frame(void)
+{
+    lines_last = lines_now;
+    lines_now.n = 0;
+}
+
+static float line_anchor(float lo, float hi, float y)
+{
+    bool left = false, right = false;
+    if (lines_now.n < LINES_MAX) {
+        lines_now.lo[lines_now.n] = lo;
+        lines_now.hi[lines_now.n] = hi;
+        lines_now.y[lines_now.n] = y;
+        lines_now.n++;
+    }
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < (k ? lines_last.n : lines_now.n - 1); i++) {
+            float l = k ? lines_last.lo[i] : lines_now.lo[i], h = k ? lines_last.hi[i] : lines_now.hi[i];
+            float yy = k ? lines_last.y[i] : lines_now.y[i];
+            if (SDL_fabsf(yy - y) < 2.0f || SDL_fabsf((h - l) - (hi - lo)) < 3.0f)
+                continue;
+            left = left || SDL_fabsf(l - lo) < 1.5f;
+            right = right || SDL_fabsf(h - hi) < 1.5f;
+        }
+    return left && !right ? lo : right && !left ? hi : (lo + hi) * 0.5f;
 }
 
 /* Panels laid out fixed on the same path: one quad, at least 64 x 16
@@ -2682,6 +2722,8 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
         if (g.spanned && squeeze.k != 1.0f && want_text_anchor) {
             int rtw, rth;
             target_size(&rtw, &rth);
+            if (text_rows_n <= 2)       /* one line (its top and bottom rows) */
+                text_anchor = line_anchor(g.span[0], g.span[1], g.span[2]);
             squeeze.at = text_anchor * 2.0f / (float)rtw - 1.0f;   /* about the point it was placed by */
         }
         want_text_anchor = false;
