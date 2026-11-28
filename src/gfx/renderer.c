@@ -962,6 +962,9 @@ static uint32_t bg_programs_busy;             /* programs' pipelines being made 
  * in the background on any GPU. */
 static bool pipelines_async;
 static uint32_t async_skipped;
+/* replay, for the log: this picture's draws, those left out with no
+ * vertices and with no pipeline (pipelines building: async_skipped). */
+static uint32_t pic_draws, pic_novert, pic_nopipe;
 static bg_job *bg_todo, *bg_done;
 static uint32_t bg_ntodo, bg_cap_todo, bg_ndone, bg_cap_done;
 static uint32_t pipe_gen;                 /* the quality settings pipelines are made for */
@@ -4323,6 +4326,10 @@ static void replay(SDL_GPUCommandBuffer *cmd)
         }
         F = f;
     }
+    uint32_t skipped0 = async_skipped;
+    pic_draws = pic_novert = pic_nopipe = 0;
+    for (uint32_t k = 0; k < F->ncmds; k++)
+        pic_draws += F->cmds[k].kind == CMD_DRAW;
     upload_frame(cmd);
     prof_cut(&cmd, 4);      /* the uploads, and any wait the queue had before this frame */
     if (!F->vout_done) {    /* once a frame: its programs' vertices, for every time it is shown */
@@ -4399,8 +4406,10 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             gpu = 2;
         if (gpu == 1 && c->vout_base >= 0 && F->gvout)
             gpu = 3;                /* its vertices from the vertex pre-pass */
-        if ((c->vsh || c->fvf >= 0) && !gpu && !c->has_cpu)
+        if ((c->vsh || c->fvf >= 0) && !gpu && !c->has_cpu) {
+            pic_novert++;
             continue;           /* no vertices to draw it with */
+        }
         if (prof_frame) {
             bool d3 = is_3d(F, c);
             float r[4];
@@ -4570,8 +4579,10 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 p = get_pipeline(&ps);
             }
         }
-        if (!p)
+        if (!p) {
+            pic_nopipe++;
             continue;
+        }
         rt1 = SDL_GetTicksNS();
         rec_decide_ns += rt1 - rt0;
         if (rec.p != p) {
@@ -4725,6 +4736,21 @@ static void replay(SDL_GPUCommandBuffer *cmd)
     if (pass) {
         SDL_EndGPURenderPass(pass);
         prof_cut(&cmd, 0);
+    }
+    {   /* A picture that left out much of its frame (the owner's flashes:
+         * a cyan frame, the scene as flat shapes, interpolating only):
+         * how many draws, and why. */
+        uint32_t building = async_skipped - skipped0, out = building + pic_novert + pic_nopipe;
+        static uint64_t win;
+        static uint32_t logs;
+        if (F->frame >= win + 600) {
+            win = F->frame;
+            logs = 0;
+        }
+        if (pic_draws >= 20 && out * 4 >= pic_draws && logs++ < 10)
+            SDL_Log("gfx: frame %llu %s left out %u of %u draws: %u pipelines building, %u no pipeline, %u no "
+                    "vertices", (unsigned long long)F->frame, P ? "(in between)" : "(as drawn)", out, pic_draws,
+                    building, pic_nopipe, pic_novert);
     }
     if (bloom_at == F->ncmds && replay_limit >= F->ncmds)     /* the last 3D draw was the frame's last command */
         bloom_pass(cmd, bloom);
