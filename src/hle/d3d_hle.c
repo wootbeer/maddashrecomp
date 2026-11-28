@@ -1941,13 +1941,29 @@ static void vsh_constants(const mdr_vsh_program *p, float scale[3], float offset
  * highest. Rows of different widths that start together are left-aligned
  * text, that end together right-aligned, else centred; one row (or rows
  * all as wide), its middle. In x as given (pixels or clip). */
-typedef struct text_rows { float y[16], lo[16], hi[16]; int n; } text_rows;
+typedef struct text_rows { float y[16], lo[16], hi[16], tol; int n; } text_rows;
+
+/* Vertices this close in height are one row: most of a letter's height
+ * (its first quad's: four vertices), so letters bobbing in a wave (the
+ * pause menu's highlighted option) stay one line, and its anchor does not
+ * flip from frame to frame and shake the line sideways. y at ys, stride
+ * floats apart, times scale. */
+static float text_row_tol(const float *ys, int stride, uint32_t n, float scale)
+{
+    float lo = 3.4e38f, hi = -3.4e38f;
+    for (uint32_t i = 0; i < n && i < 4; i++) {
+        float y = ys[(size_t)i * (size_t)stride] * scale;
+        lo = SDL_min(lo, y);
+        hi = SDL_max(hi, y);
+    }
+    return n >= 4 && hi > lo ? SDL_max(0.5f, 0.75f * (hi - lo)) : 0.5f;
+}
 
 static void rows_add(text_rows *t, float x, float y)
 {
     int i;
     for (i = 0; i < t->n; i++)
-        if (SDL_fabsf(t->y[i] - y) < 0.5f)
+        if (SDL_fabsf(t->y[i] - y) < t->tol)
             break;
     if (i == t->n) {
         if (t->n == 16)
@@ -2060,13 +2076,19 @@ static void vsh_gpu_job(const mdr_vsh_program *p, uint32_t base, uint32_t stride
             }
             g->spanned = true;
             if (want_text_anchor) {     /* every vertex: its rows */
+                static float xy[4096][2];
+                uint32_t nv = count < 4096 ? count : 4096;
                 text_rows t;
                 t.n = 0;
-                for (uint32_t i = 0; i < count && i < 4096; i++) {
+                for (uint32_t i = 0; i < nv; i++) {
                     vsh_inputs(&j, i, in);
                     mdr_vsh_run(p, (const float (*)[4])in, vconst, out);
-                    rows_add(&t, out[VSH_OPOS][0], out[VSH_OPOS][1]);
+                    xy[i][0] = out[VSH_OPOS][0];
+                    xy[i][1] = out[VSH_OPOS][1];
                 }
+                t.tol = text_row_tol(&xy[0][0], 2, nv, 1.0f);
+                for (uint32_t i = 0; i < nv; i++)
+                    rows_add(&t, xy[i][0], xy[i][1]);
                 text_anchor = t.n ? rows_anchor(&t, 1.5f) : (g->span[0] + g->span[1]) * 0.5f;
                 text_rows_n = t.n;
             }
@@ -2775,6 +2797,8 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
             if (squeeze.k != 1.0f && camera) {   /* about the point it was placed by (clip x) */
                 text_rows t;
                 t.n = 0;
+                t.tol = text_row_tol(&vbuf[0].pos[1], (int)(sizeof *vbuf / sizeof(float)), count,
+                                     (float)rth * 0.5f);
                 for (uint32_t i = 0; i < count; i++)
                     rows_add(&t, vbuf[i].pos[0], vbuf[i].pos[1] * (float)rth * 0.5f);
                 squeeze.at = rows_anchor(&t, 3.0f / (float)rtw);
