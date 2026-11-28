@@ -2494,8 +2494,19 @@ static void box_note(const mdr_draw *d, uint32_t count, float lo, float hi, floa
     boxes_now.n++;
 }
 
+static bool on_box_near(float lo, float hi, float top, float bot, float margin);
+
 static bool on_box(float lo, float hi, float top, float bot)
 {
+    return on_box_near(lo, hi, top, bot, 0.0f);
+}
+
+/* margin: how far beside a box still counts (a single quad: the popup's
+ * edge lines sit just outside its box). */
+static bool on_box_near(float lo, float hi, float top, float bot, float margin)
+{
+    lo -= margin;
+    hi += margin;
     for (int k = 0; k < 2; k++) {
         const float (*r)[4] = k ? boxes_last.r : boxes_now.r;
         int n = k ? boxes_last.n : boxes_now.n;
@@ -2738,7 +2749,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
         if (g.spanned) {
             squeeze = hud_squeeze_of(g.span[0], g.span[1], g.span[2], g.span[3]);
             box_note(&d, count, g.span[0], g.span[1], g.span[2], g.span[3]);
-            if (want_text_anchor && on_box(g.span[0], g.span[1], g.span[2], g.span[3]))
+            if (want_text_anchor && on_box_near(g.span[0], g.span[1], g.span[2], g.span[3], count < 8 ? 48.0f : 0.0f))
                 want_text_anchor = false;   /* text on a fixed panel */
         }
         if (g.spanned && squeeze.k != 1.0f && want_text_anchor) {
@@ -2792,7 +2803,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
                 float plo = (lx + 1.0f) * 0.5f * (float)rtw, phi = (hx + 1.0f) * 0.5f * (float)rtw;
                 float ptop = (1.0f - hy) * 0.5f * (float)rth, pbot = (1.0f - ly) * 0.5f * (float)rth;
                 box_note(&d, count, plo, phi, ptop, pbot);
-                camera = camera_placed(&d, count) && !on_box(plo, phi, ptop, pbot);
+                camera = camera_placed(&d, count) && !on_box_near(plo, phi, ptop, pbot, count < 8 ? 48.0f : 0.0f);
             }
             if (squeeze.k != 1.0f && camera) {   /* about the point it was placed by (clip x) */
                 text_rows t;
