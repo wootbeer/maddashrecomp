@@ -83,10 +83,16 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    draws only.
    Widescreen: cameras widened at construction, 2D squeezed back
    (menus wide, as the owner prefers; 4:3 menus were tried, a904f4a).
-   Menu text placed through the camera (the menus' queued immediate-mode
-   quads, End -> 0x1ED0F5 from 0x121F7C) is narrowed about its own middle
-   (e1eb634; Options and Records checked in the cloud with
-   MDR_INPUT_SCRIPT, the character select to confirm). HUD Edges moves the
+   Menu text placed through the camera (queued immediate-mode quads, End ->
+   0x1ED0F5 from 0x121F7C) is narrowed about its anchor: rows_anchor for
+   multi-line draws, line_anchor (shared left/right edges across the
+   frame) for single lines; text on a fixed 2D box (on_box, the save popup)
+   is squeezed as any 2D. Open: the level select's text is fixed (same raw
+   places at 4:3 and 16:9, its panel 3D) but taken for camera-placed. Not
+   the layout's source: the four projection-matrix users (slot 0x8C),
+   0x188590 (frustum corners), the renderer's text methods (0x2BC860
+   slots 0x28-0x3C). Interpolation: menus not blended at all (race flag
+   per frame), race 2D never paired. HUD Edges moves the
    top-left group only, in races (progress line, a 512 x 8 texture).
    Water and shadow volumes (rebuilt each frame) blend by constants: the
    pre-pass runs them twice (vout_alt). Scissors: the NV2A window clip.
