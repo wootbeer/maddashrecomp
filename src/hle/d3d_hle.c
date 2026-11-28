@@ -1994,6 +1994,50 @@ static float rows_anchor(const text_rows *t, float tol)
     return (lo + hi) * 0.5f;
 }
 
+/* A piece of camera-placed text keeps the alignment it was first given
+ * (left edge, right edge or middle) while it stays on screen: decided
+ * afresh each frame, lines near the tests' tolerances (the pause screen's
+ * column headers) flipped between two places every frame and showed
+ * doubled. Known by its height, width and vertex count (scale: the units'
+ * size of a pixel); settled over its first three frames, then kept. */
+#define STICKY_MAX 128
+static struct { float top, w; uint32_t n; int kind, age; uint64_t seen; } sticky[STICKY_MAX];
+
+static float sticky_anchor(float lo, float hi, float top, uint32_t n, float a, float scale)
+{
+    uint64_t now = mdr_gfx_frame_count();
+    int kind = SDL_fabsf(a - lo) < 0.5f * scale ? 1 : SDL_fabsf(a - hi) < 0.5f * scale ? 2 : 0, free_at = -1;
+    for (int i = 0; i < STICKY_MAX; i++) {
+        if (sticky[i].seen + 3 < now) {
+            if (free_at < 0)
+                free_at = i;
+            continue;
+        }
+        if (sticky[i].n == n && SDL_fabsf(sticky[i].top - top) < 4.0f * scale &&
+            SDL_fabsf(sticky[i].w - (hi - lo)) < 4.0f * scale) {
+            sticky[i].seen = now;
+            sticky[i].top = top;
+            sticky[i].w = hi - lo;
+            if (sticky[i].age < 3) {    /* its first frames: judged against the screen before's lines too */
+                sticky[i].age++;
+                sticky[i].kind = kind;
+            }
+            kind = sticky[i].kind;
+            free_at = -2;
+            break;
+        }
+    }
+    if (free_at >= 0) {
+        sticky[free_at].top = top;
+        sticky[free_at].w = hi - lo;
+        sticky[free_at].n = n;
+        sticky[free_at].kind = kind;
+        sticky[free_at].age = 0;
+        sticky[free_at].seen = now;
+    }
+    return kind == 1 ? lo : kind == 2 ? hi : (lo + hi) * 0.5f;
+}
+
 static bool want_text_anchor;   /* submit_draw: the next vsh_gpu_job finds it (text_anchor) */
 static float text_anchor;       /* pixels */
 static int text_rows_n;         /* and how many rows it has (one: a single line, see line_anchor) */
@@ -2757,6 +2801,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
             target_size(&rtw, &rth);
             if (text_rows_n <= 2)       /* one line (its top and bottom rows) */
                 text_anchor = line_anchor(g.span[0], g.span[1], g.span[2]);
+            text_anchor = sticky_anchor(g.span[0], g.span[1], g.span[2], count, text_anchor, 1.0f);
             squeeze.at = text_anchor * 2.0f / (float)rtw - 1.0f;   /* about the point it was placed by */
         }
         want_text_anchor = false;
@@ -2812,7 +2857,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
                                      (float)rth * 0.5f);
                 for (uint32_t i = 0; i < count; i++)
                     rows_add(&t, vbuf[i].pos[0], vbuf[i].pos[1] * (float)rth * 0.5f);
-                squeeze.at = rows_anchor(&t, 3.0f / (float)rtw);
+                squeeze.at = sticky_anchor(lx, hx, hy, count, rows_anchor(&t, 3.0f / (float)rtw), 2.0f / (float)rtw);
             }
             if (squeeze.k != 1.0f)
                 for (uint32_t i = 0; i < count; i++)
