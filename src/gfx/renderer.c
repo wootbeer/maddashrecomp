@@ -5970,6 +5970,79 @@ static bool reads_target(const frame_data *f, const command *c)
 static Uint64 mf_ns[6];
 #define MF_MARK(i) do { Uint64 _t = SDL_GetTicksNS(); mf_ns[i] = _t - mf_t0; mf_t0 = _t; } while (0)
 
+/* A 3D program pair whose draw moved on screen far further than the
+ * frame's pairs usually do (first and last vertex, game pixels) is a wrong
+ * pair: not blended. Mad Dash flickered now and then in the first level,
+ * interpolating only (vertices flying for an in-between frame), too rarely
+ * to capture: whichever pass made the pair, it is caught here, and the
+ * first few a while are logged. Over 6 times the median move and over 96
+ * pixels; a camera cut is handled on its own. */
+static void undo_far_pairs(const frame_data *prev, frame_data *cur)
+{
+    static float mv[4096];
+    static uint64_t win;
+    static uint32_t logs;
+    uint32_t n = 0, undone = 0;
+    float med;
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            if (n < 8)
+                return;
+            for (uint32_t q = 0; q <= n / 2; q++)      /* partial selection sort: the median */
+                for (uint32_t r = q + 1; r < n; r++)
+                    if (mv[r] < mv[q]) {
+                        float t = mv[q];
+                        mv[q] = mv[r];
+                        mv[r] = t;
+                    }
+            med = mv[n / 2];
+        }
+        for (uint32_t k = 0; k < cur->ncmds; k++) {
+            command *c = &cur->cmds[k];
+            const command *pc;
+            float m = 0.0f;
+            bool ok = true;
+            if (c->kind != CMD_DRAW || !c->vsh || c->unpaired || c->pair_prev >= prev->ncmds || !c->anchored)
+                continue;
+            pc = &prev->cmds[c->pair_prev];
+            if (!pc->vsh || !pc->anchored)
+                continue;
+            for (int a = 0; a < 2; a++) {
+                float dx = c->anchor[4 * a] - pc->anchor[4 * a], dy = c->anchor[4 * a + 1] - pc->anchor[4 * a + 1];
+                if (!(dx == dx && dy == dy) || SDL_fabsf(dx) > 1e5f || SDL_fabsf(dy) > 1e5f)
+                    ok = false;
+                else
+                    m = SDL_max(m, SDL_fabsf(dx) + SDL_fabsf(dy));
+            }
+            if (!ok)
+                continue;
+            if (pass == 0) {
+                if (n < SDL_arraysize(mv))
+                    mv[n++] = m;
+                continue;
+            }
+            if (m > 96.0f && m > 6.0f * med) {
+                if (cur->frame >= win + 600) {
+                    win = cur->frame;
+                    logs = 0;
+                }
+                if (logs++ < 5)
+                    SDL_Log("interp: frame %llu: a pair moved %.0f px (median %.1f): program %d nv %u -> not blended",
+                            (unsigned long long)cur->frame, m, med, c->vu.info[0], c->id_nv);
+                c->unpaired = true;
+                c->vu.interp[0] = -1;
+                c->vu.interp[1] = 0;
+                memset(c->vu.prev_prog, 0, sizeof c->vu.prev_prog);
+                memcpy(c->vu.prev_scale, c->vu.scale, sizeof c->vu.prev_scale);
+                memcpy(c->vu.prev_offset, c->vu.offset, sizeof c->vu.prev_offset);
+                undone++;
+            }
+        }
+    }
+    (void)undone;
+}
+
 /* 3D vertex-program draws left unpaired, rebuilt every frame (Mad Dash's
  * stencil shadow volumes, made anew from each character's outline): their
  * vertices match nothing in the frame before, so they showed as the game
@@ -7025,6 +7098,7 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     (unsigned long long)cur->frame, n_progswitch, n_outblend, n_screen, n3, txt);
         }
     }
+    undo_far_pairs(prev, cur);
     pair_constants(prev, cur);
     MF_MARK(4);
     /* A camera cut: most things jumped. Show the new frame as it is. */
