@@ -44,7 +44,11 @@ void main()
         // A vertex on the two sides of the eye in the two frames stays as
         // the newest frame has it: blended, it went through w 0 and its
         // triangles covered the screen.
-        pos = (p.pos.w > 0.0) == (pos.w > 0.0) ? mix(p.pos, pos, b) : pos;
+        // Nor one whose depth changed over 4 times (passing close by the
+        // eye): blended in clip space it flew, and its triangles stretched
+        // over the screen as flat shapes for an in-between frame.
+        bool near_eye = max(abs(p.pos.w), abs(pos.w)) > 4.0 * min(abs(p.pos.w), abs(pos.w));
+        pos = (p.pos.w > 0.0) == (pos.w > 0.0) && !near_eye ? mix(p.pos, pos, b) : pos;
         tc0 = mix(p.tc[0], tc0, b);
         tc1 = mix(p.tc[1], tc1, b);
         tc2 = mix(p.tc[2], tc2, b);

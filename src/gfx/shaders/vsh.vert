@@ -381,7 +381,9 @@ void main()
         // A vertex on the two sides of the eye in the two frames stays as the
         // newest frame has it: blended, it went through w 0 and its triangles
         // covered the screen.
-        gl_Position = (pc.w > 0.0) == (nc.w > 0.0) ? mix(pc, nc, blend_t.x) : nc;
+        // Nor one whose depth changed over 4 times (passing close by the eye).
+        bool near_eye = max(abs(pc.w), abs(nc.w)) > 4.0 * min(abs(pc.w), abs(nc.w));
+        gl_Position = (pc.w > 0.0) == (nc.w > 0.0) && !near_eye ? mix(pc, nc, blend_t.x) : nc;
         for (int i = 0; i < 16; i++) O[i] = mix(po[i], O[i], blend_t.x);
     } else {
 #ifdef MDR_VSH_SPEC
