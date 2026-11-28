@@ -5999,6 +5999,12 @@ static void pair_constants(const frame_data *prev, frame_data *cur)
         if (c->kind != CMD_DRAW || !c->vsh || !c->unpaired || c->vu.info[0] < 0 || c->vu.info[2] < 0 ||
             (uint32_t)c->vu.info[2] + 192 > cur->nvconsts || c->vu.blend_t[1] != 0.0f || !is_3d(cur, c))
             continue;
+        /* Never screen space (w 1 at its first and last vertex: text, the
+         * HUD, menus): 2D is not blended at all, and here the pause
+         * screen's text took another text draw's constants and showed
+         * doubled. */
+        if (SDL_fabsf(c->anchor[3] - 1.0f) < 1e-4f && SDL_fabsf(c->anchor[7] - 1.0f) < 1e-4f)
+            continue;
         cb = cur->vconsts[c->vu.info[2]];
         for (uint32_t m = 0; m < prev->ncmds; m++) {
             const command *pc = &prev->cmds[m];
@@ -6487,6 +6493,10 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     mdr_fvf_uniforms *u = &cur->fvf_us[c->fvf];
                     const mdr_fvf_uniforms *pu = &prev->fvf_us[pc->fvf];
                     float x0, y0, x1, y1, a4[8], b4[8];
+                    /* Screen space (pre-transformed: sprites, text): not
+                     * blended at all, as 2D program draws are not. */
+                    if (u->layout0[2] & MDR_FVF_PRE)
+                        continue;
                     if ((u->layout0[2] & MDR_FVF_PRE) && draw_corners(prev, pc, a4) && draw_corners(cur, c, b4)) {
                         /* A sprite that jumped: not blended. A quarter of the
                          * screen, or over half its own size (Concept of
