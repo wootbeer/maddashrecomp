@@ -71,16 +71,16 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    via 0x000AD2EB), so the request's completion was never seen. Not seen
    in 8 cloud boots. Suspect: RECOMP_ASYNC_IO's STATUS_PENDING against
    XAPI's OVERLAPPED handling. Instrument if it repeats.
-4. Frame interpolation: characters blend (fs_wait no longer leaves
-   jumped bone registers unblended; a frame never shown alone is uploaded
-   and pre-passed before blending from). Pacing runs behind the frames'
-   readiness (show_delay, held_q; MDR_PACE=0 for the stamps alone): in
-   the owner's logs motion error 7 -> 2.3 ms a picture. The running
-   stutter that remains is the game's own (the same in xemu). Shadow
-   volumes are rebuilt each frame and drawn unblended; blending them by
-   constants alone flickered on AMD (left the vertex pre-pass, reverted):
-   if wanted, run the pre-pass twice for them (both cameras), stencil-only
-   draws only.
+4. Frame interpolation: blends 3D in races only (menus and all 2D shown
+   as drawn). Fixed: a frame taken from ready was not held while the main
+   loop waited for pairing, and the game thread recorded over it (crashes
+   in pair_constants/match_frames, flicker at Tiki Village's huts;
+   held_taken, pool 10). Per-vertex guard (blendable: finite, same side,
+   w within 4x, under half a screen). Pictures with draws left out while
+   pipelines are made (fs_wait) keep the last complete one, up to 100 ms
+   (frame_alt, no MSAA). pair_constants (water, shadow volumes by
+   constants) off behind MDR_PAIR_CONSTS=1: it found nothing and cost most
+   of the pairing at the huts. Pacing behind readiness on (MDR_PACE=0).
    Widescreen: cameras widened at construction, 2D squeezed back
    (menus wide, as the owner prefers; 4:3 menus were tried, a904f4a).
    Menu text placed through the camera (queued immediate-mode quads, End ->
