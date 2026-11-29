@@ -2474,6 +2474,40 @@ static bool queued_quads(const mdr_draw *d)
     return d->caller[0] == 0x001ED0F5u && d->caller[1] == 0x00121F7Cu;
 }
 
+/* The game routine that drew the current immediate-mode primitive
+ * (0x001ECBA0's caller, one of ten): logged with each new line of queued
+ * text (text_log), to tell the level select's fixed text from the menus'
+ * camera-placed text, which reach the screen the same way. */
+static uint32_t imm_src, imm_arg[3];
+void sub_001ECBA0_enter(void)
+{
+    imm_src = MEM32(g_esp);
+    for (int i = 0; i < 3; i++)
+        imm_arg[i] = MEM32(g_esp + 4u + 4u * (uint32_t)i);
+}
+
+/* Each distinct piece of queued text once (by routine, size and place),
+ * up to 400 lines: where it is and how it was taken. */
+static void text_log(const mdr_draw *d, uint32_t count, float lo, float hi, float top, float bot, bool camera)
+{
+    static struct { uint32_t src, n; int y, x; } seen[400];
+    static int nseen;
+    int y = (int)(top / 4.0f), x = (int)(lo / 4.0f);
+    if (!queued_quads(d) || nseen == 400)
+        return;
+    for (int i = 0; i < nseen; i++)
+        if (seen[i].src == imm_src && seen[i].n == count && seen[i].y == y && seen[i].x == x)
+            return;
+    seen[nseen].src = imm_src;
+    seen[nseen].n = count;
+    seen[nseen].y = y;
+    seen[nseen].x = x;
+    nseen++;
+    SDL_Log("text: src=%08X args=%08X %08X %08X n=%u x=%.0f-%.0f y=%.0f-%.0f %s frame=%llu", imm_src,
+            imm_arg[0], imm_arg[1], imm_arg[2], count, lo, hi, top, bot,
+            camera ? "camera" : "fixed", (unsigned long long)mdr_gfx_frame_count());
+}
+
 static bool camera_placed(const mdr_draw *d, uint32_t count)
 {
     (void)count;
@@ -2797,6 +2831,8 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
             box_note(&d, count, g.span[0], g.span[1], g.span[2], g.span[3]);
             if (want_text_anchor && on_box_near(g.span[0], g.span[1], g.span[2], g.span[3], count < 8 ? 48.0f : 0.0f))
                 want_text_anchor = false;   /* text on a fixed panel */
+            if (mdr_widescreen_active())
+                text_log(&d, count, g.span[0], g.span[1], g.span[2], g.span[3], want_text_anchor);
         }
         if (g.spanned && squeeze.k != 1.0f && want_text_anchor) {
             int rtw, rth;
@@ -2851,6 +2887,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
                 float ptop = (1.0f - hy) * 0.5f * (float)rth, pbot = (1.0f - ly) * 0.5f * (float)rth;
                 box_note(&d, count, plo, phi, ptop, pbot);
                 camera = camera_placed(&d, count) && !on_box_near(plo, phi, ptop, pbot, count < 8 ? 48.0f : 0.0f);
+                text_log(&d, count, plo, phi, ptop, pbot, camera);
             }
             if (squeeze.k != 1.0f && camera) {   /* about the point it was placed by (clip x) */
                 text_rows t;
