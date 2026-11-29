@@ -3543,3 +3543,28 @@ void mdr_d3d_reboot(void)
     for (int i = 0; i < TS_COUNT; i++)
         ident(st.mat[i]);
 }
+
+/* Diagnostic, for an unlock-all-characters option: the save's decals
+ * looked up by name (0x00059F20, thiscall on a player's decal table, the
+ * name as a C string; entries of 0x44 bytes, earned in bit 0 of +0x40).
+ * The character select's unlock checks (RegisteredPlayerList natives such
+ * as HaveBeatAllLevelsDecal) need a saved player; the cloud's files have
+ * none. Logs the first 400 lookups. */
+extern void sub_00059F20_gen(void);
+void sub_00059F20(void)
+{
+    uint32_t np = MEM32(g_esp + 4u), ret = MEM32(g_esp);
+    char name[64] = "";
+    static int n;
+    for (int i = 0; np && i < 63; i++) {
+        char c = (char)MEM8(np + (uint32_t)i);
+        if (!c)
+            break;
+        name[i] = c;
+        name[i + 1] = 0;
+    }
+    sub_00059F20_gen();
+    if (n++ < 400)
+        SDL_Log("decal: \"%s\" from %08X -> %08X earned=%d frame=%llu", name, ret, g_eax,
+                g_eax ? (int)(MEM8(g_eax + 0x40u) & 1) : -1, (unsigned long long)mdr_gfx_frame_count());
+}
