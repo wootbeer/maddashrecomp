@@ -25,12 +25,25 @@ layout(location = 4) out vec4 v_tc2;
 layout(location = 5) out vec4 v_tc3;
 layout(location = 6) out float v_fog;
 
+// Whether a vertex's two frames may be blended: on the same side of the
+// eye, its depth within 4 times, both finite, and its screen place not
+// moved over half the screen (a hut wall brushing the camera in Mad Dash's
+// first level: its vertices flew, the triangles streaked over the screen).
+bool blendable(vec4 a, vec4 b)
+{
+    if (any(isnan(a)) || any(isnan(b)) || any(isinf(a)) || any(isinf(b)))
+        return false;
+    if ((a.w > 0.0) != (b.w > 0.0) || max(abs(a.w), abs(b.w)) > 4.0 * min(abs(a.w), abs(b.w)))
+        return false;
+    return all(lessThanEqual(abs(a.xy / a.w - b.xy / b.w), vec2(1.0)));
+}
+
 void main()
 {
     // Not across the eye: a vertex on its two sides in the
     // two frames stays as the newest frame has it (blended through w 0, its
     // triangles covered the screen).
-    gl_Position = (blend.y != 0.0 && blend.x < 1.0 && (in_prev_pos.w > 0.0) == (in_pos.w > 0.0))
+    gl_Position = (blend.y != 0.0 && blend.x < 1.0 && blendable(in_prev_pos, in_pos))
                 ? mix(in_prev_pos, in_pos, blend.x) : in_pos;
     if (blend.w != 0.0) gl_Position.z = gl_Position.w - gl_Position.z;   // reversed depth
     v_diffuse = blend.z != 0.0 ? vec4(1.0, 0.0, 1.0, 1.0) : in_diffuse.bgra;

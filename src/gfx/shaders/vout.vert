@@ -30,6 +30,19 @@ layout(location = 4) out vec4 v_tc2;
 layout(location = 5) out vec4 v_tc3;
 layout(location = 6) out float v_fog;
 
+// Whether a vertex's two frames may be blended: on the same side of the
+// eye, its depth within 4 times, both finite, and its screen place not
+// moved over half the screen (a hut wall brushing the camera in Mad Dash's
+// first level: its vertices flew, the triangles streaked over the screen).
+bool blendable(vec4 a, vec4 b)
+{
+    if (any(isnan(a)) || any(isnan(b)) || any(isinf(a)) || any(isinf(b)))
+        return false;
+    if ((a.w > 0.0) != (b.w > 0.0) || max(abs(a.w), abs(b.w)) > 4.0 * min(abs(a.w), abs(b.w)))
+        return false;
+    return all(lessThanEqual(abs(a.xy / a.w - b.xy / b.w), vec2(1.0)));
+}
+
 void main()
 {
     int vi = t.y != 0.0 ? gl_VertexIndex >> 2 : gl_VertexIndex;
@@ -47,8 +60,7 @@ void main()
         // Nor one whose depth changed over 4 times (passing close by the
         // eye): blended in clip space it flew, and its triangles stretched
         // over the screen as flat shapes for an in-between frame.
-        bool near_eye = max(abs(p.pos.w), abs(pos.w)) > 4.0 * min(abs(p.pos.w), abs(pos.w));
-        pos = (p.pos.w > 0.0) == (pos.w > 0.0) && !near_eye ? mix(p.pos, pos, b) : pos;
+        pos = blendable(p.pos, pos) ? mix(p.pos, pos, b) : pos;
         tc0 = mix(p.tc[0], tc0, b);
         tc1 = mix(p.tc[1], tc1, b);
         tc2 = mix(p.tc[2], tc2, b);

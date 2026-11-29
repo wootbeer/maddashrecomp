@@ -341,6 +341,19 @@ void main()
     vout[uint(interp.y) + i] = o;
 }
 #else
+// Whether a vertex's two frames may be blended: on the same side of the
+// eye, its depth within 4 times, both finite, and its screen place not
+// moved over half the screen (a hut wall brushing the camera in Mad Dash's
+// first level: its vertices flew, the triangles streaked over the screen).
+bool blendable(vec4 a, vec4 b)
+{
+    if (any(isnan(a)) || any(isnan(b)) || any(isinf(a)) || any(isinf(b)))
+        return false;
+    if ((a.w > 0.0) != (b.w > 0.0) || max(abs(a.w), abs(b.w)) > 4.0 * min(abs(a.w), abs(b.w)))
+        return false;
+    return all(lessThanEqual(abs(a.xy / a.w - b.xy / b.w), vec2(1.0)));
+}
+
 void main()
 {
     vidx = blend_t.y != 0.0 ? gl_VertexIndex >> 2 : gl_VertexIndex;
@@ -382,8 +395,7 @@ void main()
         // newest frame has it: blended, it went through w 0 and its triangles
         // covered the screen.
         // Nor one whose depth changed over 4 times (passing close by the eye).
-        bool near_eye = max(abs(pc.w), abs(nc.w)) > 4.0 * min(abs(pc.w), abs(nc.w));
-        gl_Position = (pc.w > 0.0) == (nc.w > 0.0) && !near_eye ? mix(pc, nc, blend_t.x) : nc;
+        gl_Position = blendable(pc, nc) ? mix(pc, nc, blend_t.x) : nc;
         for (int i = 0; i < 16; i++) O[i] = mix(po[i], O[i], blend_t.x);
     } else {
 #ifdef MDR_VSH_SPEC
