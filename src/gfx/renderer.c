@@ -289,7 +289,7 @@ typedef struct frame_data {
     bool on_gpu;
 } frame_data;
 
-static frame_data pool[8];   /* recording, handed over, being paired, two waiting (MDR_PACE), the two drawn */
+static frame_data pool[10];  /* recording, handed over, taken, being paired, two waiting (MDR_PACE), the two drawn, spare */
 /* F: the frame being recorded (rec_F) -- one for all the game's threads,
  * which take turns under the guest CPU lock: kept per thread, a second
  * game thread that draws went on with a slot of its own from long before,
@@ -320,6 +320,13 @@ static frame_data *held_cur;        /* the main thread's newest */
 static frame_data *held_prev;       /* and the one before it */
 static frame_data *held_next;       /* the newest, being paired with held_cur (pair_main) */
 static frame_data *held_q[2];       /* MDR_PACE: paired, waiting for their turn, oldest first */
+/* The frame the main thread took from ready, until it is held as one of
+ * the above. Not held for that moment (it waits for the pairing thread
+ * in between, long in busy scenes), the game thread took it for its next
+ * frame and recorded over it while it was paired and drawn: crashes
+ * reading its constants in the pairing, and the first level's flicker
+ * near its huts. */
+static frame_data *held_taken;
 static int held_nq;
 static bool game_done;              /* the game thread has ended */
 static int init_w, init_h, init_state;  /* mdr_gfx_init asked of the main thread:
@@ -7224,7 +7231,7 @@ static frame_data *free_frame(void)
 {
     for (int i = 0; i < (int)SDL_arraysize(pool); i++)
         if (&pool[i] != F && &pool[i] != ready && &pool[i] != held_cur && &pool[i] != held_prev
-            && &pool[i] != held_next && (held_nq < 1 || &pool[i] != held_q[0])
+            && &pool[i] != held_next && &pool[i] != held_taken && (held_nq < 1 || &pool[i] != held_q[0])
             && (held_nq < 2 || &pool[i] != held_q[1]))
             return &pool[i];
     return NULL;
@@ -7279,6 +7286,17 @@ static void hand_over(void)
     while (ready && ready->frame >= capture_frame && ready->frame < capture_frame + capture_seq)
         SDL_WaitConditionTimeout(q_cond, q_lock, 2);   /* a capture is never dropped */
     next = ready ? ready : free_frame();
+    if (!next) {
+        /* None free (should not happen with the pool's spares): this frame
+         * is dropped and recorded over, never a frame another thread holds. */
+        frames_dropped++;
+        drops_total++;
+        for (int i = 0; i < F->nups; i++)
+            F->ups[i].t->uploaded = false;      /* its texture uploads: again next time used */
+        SDL_UnlockMutex(q_lock);
+        reset_frame(F);
+        return;
+    }
     if (ready) {
         /* What the dropped frame alone carried goes with this one: its
          * texture uploads (this frame skipped a texture the dropped one
@@ -7938,8 +7956,10 @@ void mdr_gfx_main_loop(void)
             return;
         }
         f = ready && !skip_odd_frame(ready, cap30) ? ready : NULL;
-        if (f)
+        if (f) {
             ready = NULL;
+            held_taken = f;     /* held from here (free_frame) */
+        }
         win_games += f != NULL;
         SDL_UnlockMutex(q_lock);
 
@@ -7967,6 +7987,7 @@ void mdr_gfx_main_loop(void)
             held_prev = cur;
             held_cur = f;
         }
+        held_taken = NULL;      /* f is held as one of them now */
         SDL_UnlockMutex(q_lock);
 
         if (f) {
