@@ -44,14 +44,17 @@ void sub_001814F0(void)
  * a loop with no kernel call: the same wait for the worker as above, met
  * on the next race's loading screen (the main thread spinning here holding
  * the guest CPU, the worker waiting to take it). Not done yet, from that
- * loop (its other callers poll once): the CPU handed over for a moment. */
+ * loop (its other callers poll once): the CPU handed over for a moment.
+ * Also from 0x0016C890's loop (returning to 0x0016C8C5): leaving a race
+ * through the pause menu, it waits for each stream's reads to finish the
+ * same way -- the game froze there, the worker waiting for the CPU. */
 extern void sub_00180C00_gen(void);
 void sub_00180C00(void)
 {
-    uint32_t ret = MEM32(g_esp);         /* only the draining loop's call spins */
+    uint32_t ret = MEM32(g_esp);         /* only the draining loops' calls spin */
 
     sub_00180C00_gen();
-    if (!g_eax && ret == 0x001812B6u) {
+    if (!g_eax && (ret == 0x001812B6u || ret == 0x0016C8C5u)) {
         int held = guest_cpu_yield_begin();
         SDL_DelayNS(100000);
         guest_cpu_yield_end(held);
