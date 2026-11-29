@@ -1150,7 +1150,7 @@ static void unpack_d3dcolor(uint32_t c, float out[4])
     out[3] = (float)(c >> 24) / 255.0f;
 }
 
-static void text_src_scan(void);    /* the widescreen text log, below */
+static void text_src_scan(void);    /* which text object a queued draw is, below */
 
 static void fill_draw_state(mdr_draw *d, bool pretransformed)
 {
@@ -2478,107 +2478,163 @@ static bool queued_quads(const mdr_draw *d)
     return d->caller[0] == 0x001ED0F5u && d->caller[1] == 0x00121F7Cu;
 }
 
-/* The game routine that drew the current immediate-mode primitive
- * (0x001ECBA0's caller, one of ten): logged with each new line of queued
- * text (text_log), to tell the level select's fixed text from the menus'
- * camera-placed text, which reach the screen the same way. */
-static uint32_t imm_src, imm_arg[3];
-void sub_001ECBA0_enter(void)
+/* Not all queued text was placed through the camera. The menus' scripts
+ * make a text object (0x00085610 left-aligned, 0x00085650 centred) at a
+ * position set just before: 0x00085570 sets it as given, in the fixed 4:3
+ * layout (the level select's description, its best time, RANDOM), while
+ * 0x00085590 projects a 3D object's place to the screen (the character
+ * select's names). Measured at 4:3 and 16:9: the first kind sits at the
+ * same place in both, the second follows the camera. Fixed text is
+ * squeezed as any 2D; narrowed about its own anchor, its long lines ran
+ * off their panel. */
+static bool text_pos_projected;     /* how the scripts' text position was set last */
+static int text_making;             /* inside 0x00085610 / 0x00085650 */
+#define TEXT_KINDS 1024
+static struct { uint32_t obj; bool fixed; } text_kinds[TEXT_KINDS];
+static uint32_t text_kind_next;
+
+/* Script: text position, as given (cdecl; x, y at [esp+8], [esp+12]) */
+void sub_00085570_enter(void)
 {
-    imm_src = MEM32(g_esp);
-    for (int i = 0; i < 3; i++)
-        imm_arg[i] = MEM32(g_esp + 4u + 4u * (uint32_t)i);
+    text_pos_projected = false;
 }
 
-/* Who drew the current queued text, read from the guest stack at End
- * (no regeneration needed): the first return into one of 0x001ECBA0's ten
- * callers above End's own, and the next two code addresses above that
- * (likely return addresses further up). */
-static const uint32_t imm_callers[] = {
-    0x001E26D7u, 0x001E28F3u, 0x001E2A8Fu, 0x001E2D10u, 0x001E83A0u,
-    0x001E85F4u, 0x001EC846u, 0x001F08BCu, 0x001F0F59u, 0x001F0FC3u, 0x001F1018u,
-};
-static uint32_t text_src, text_up[2], text_adder[3];
-
-/* 0x001EC560 adds a record (at 0x0038DF88's pointer) to the depth-sorted
- * list that 0x001EC670 draws at the frame's end: who added each one (its
- * return and the next two code addresses up the stack), looked up again
- * when the record is drawn. */
-#define ADDERS 4096
-static struct { uint32_t rec, who[3]; } adders[ADDERS];
-
-static void stack_code(uint32_t from, uint32_t *out, int n)
+/* Script: text position, a 3D object's projected to the screen */
+void sub_00085590_enter(void)
 {
-    for (uint32_t i = 0; i < 200 && n; i++) {
-        uint32_t v = MEM32(from + 4u * i);
-        if (v >= 0x00011000u && v < 0x0023B0C0u) {
-            *out++ = v;
-            n--;
-        }
+    text_pos_projected = true;
+}
+
+extern void sub_00085610_gen(void);
+void sub_00085610(void)
+{
+    text_making++;
+    sub_00085610_gen();
+    text_making--;
+}
+
+extern void sub_00085650_gen(void);
+void sub_00085650(void)
+{
+    text_making++;
+    sub_00085650_gen();
+    text_making--;
+}
+
+/* The game heap's allocate (the allocator at 0x00338C18, its slot 0x2C;
+ * thiscall, the size first): a block asked for while a script makes text
+ * is the text object (the renderer's 0x001F26A0 makes it), and keeps how
+ * its place was set. */
+extern void sub_00175F80_gen(void);
+void sub_00175F80(void)
+{
+    bool text = text_making > 0;
+    sub_00175F80_gen();
+    if (text && g_eax) {
+        uint32_t i;
+        for (i = 0; i < TEXT_KINDS; i++)
+            if (text_kinds[i].obj == g_eax)
+                break;
+        if (i == TEXT_KINDS)
+            i = text_kind_next++ % TEXT_KINDS;
+        text_kinds[i].obj = g_eax;
+        text_kinds[i].fixed = !text_pos_projected;
     }
 }
 
+static bool text_fixed(uint32_t obj)
+{
+    for (uint32_t i = 0; obj && i < TEXT_KINDS; i++)
+        if (text_kinds[i].obj == obj)
+            return text_kinds[i].fixed;
+    return false;
+}
+
+/* Which text object a queued draw is. The text set's objects are laid out
+ * by 0x001F4880 (the object in ebx), which adds each line's record to the
+ * depth-sorted list (0x001EC560, the record at 0x0038DF88's pointer) that
+ * 0x001EC670 draws at the frame's end, through 0x001ECBA0 (returning to
+ * 0x001EC846, the record's data its second argument). At End (returning
+ * to 0x001ED0F5) the record is found on the guest stack, then its object. */
+#define TEXT_RECS 4096
+static struct { uint32_t rec, obj; } text_recs[TEXT_RECS];  /* this frame's, in the order added (rising) */
+static uint32_t ntext_recs;
+static uint32_t text_obj;           /* the current draw's, or 0 */
+
 void sub_001EC560_enter(void)
 {
-    uint32_t rec = MEM32(0x0038DF88u), slot = (rec >> 2) & (ADDERS - 1);
-    adders[slot].rec = rec;
-    adders[slot].who[0] = MEM32(g_esp);
-    adders[slot].who[1] = adders[slot].who[2] = 0;
-    stack_code(g_esp + 4u, &adders[slot].who[1], 2);
+    uint32_t rec = MEM32(0x0038DF88u);
+    if (MEM32(g_esp) != 0x001F4AE9u)    /* not a text line */
+        return;
+    if (ntext_recs && rec <= text_recs[ntext_recs - 1].rec)
+        ntext_recs = 0;                 /* the list started again: a new frame */
+    if (ntext_recs == TEXT_RECS)
+        return;
+    text_recs[ntext_recs].rec = rec;
+    text_recs[ntext_recs].obj = g_ebx;
+    ntext_recs++;
 }
 
 static void text_src_scan(void)
 {
-    uint32_t i, at = 0;
-    text_src = text_up[0] = text_up[1] = 0;
-    text_adder[0] = text_adder[1] = text_adder[2] = 0;
-    for (i = 1; i < 96 && !at; i++) {
-        uint32_t v = MEM32(g_esp + 4u * i);
-        for (size_t k = 0; k < SDL_arraysize(imm_callers); k++)
-            if (v == imm_callers[k]) {
-                text_src = v;
-                at = i;
+    text_obj = 0;
+    for (uint32_t i = 1; i < 96; i++)
+        if (MEM32(g_esp + 4u * i) == 0x001EC846u) {
+            uint32_t rec = MEM32(g_esp + 4u * (i + 2u)) - 8u, lo = 0, hi = ntext_recs;
+            while (lo < hi) {           /* added in rising order */
+                uint32_t mid = (lo + hi) / 2;
+                if (text_recs[mid].rec < rec)
+                    lo = mid + 1;
+                else
+                    hi = mid;
             }
-    }
-    if (!at)
-        return;
-    stack_code(g_esp + 4u * (at + 1u), text_up, 2);
-    if (text_src == 0x001EC846u) {    /* from the sorted list: its record, the second argument less 8 */
-        uint32_t rec = MEM32(g_esp + 4u * (at + 2u)) - 8u, slot = (rec >> 2) & (ADDERS - 1);
-        if (adders[slot].rec == rec)
-            memcpy(text_adder, adders[slot].who, sizeof text_adder);
-    }
+            if (lo < ntext_recs && text_recs[lo].rec == rec)
+                text_obj = text_recs[lo].obj;
+            return;
+        }
 }
 
-/* Each distinct piece of queued text once (by routine, size and place),
- * up to 400 lines: where it is and how it was taken. */
+/* MDR_TEXT_LOG=1: each distinct piece of queued text once (up to 400):
+ * its string, its object's place, where it was drawn and how it was taken. */
 static void text_log(const mdr_draw *d, uint32_t count, float lo, float hi, float top, float bot, bool camera)
 {
-    static struct { uint32_t src, n, adder; int y, x; } seen[400];
-    static int nseen;
+    static struct { uint32_t obj, n; int y, x; } seen[400];
+    static int nseen, on = -1;
+    char str[48] = "";
     int y = (int)(top / 4.0f), x = (int)(lo / 4.0f);
-    uint32_t src = text_src ? text_src : imm_src;
-    if (!queued_quads(d) || nseen == 400)
+
+    if (on < 0)
+        on = getenv("MDR_TEXT_LOG") && atoi(getenv("MDR_TEXT_LOG")) > 0;
+    if (!on || !queued_quads(d) || nseen == 400)
         return;
     for (int i = 0; i < nseen; i++)
-        if (seen[i].src == src && seen[i].adder == text_adder[0] && seen[i].n == count && seen[i].y == y &&
-            seen[i].x == x)
+        if (seen[i].obj == text_obj && seen[i].n == count && seen[i].y == y && seen[i].x == x)
             return;
-    seen[nseen].src = src;
+    seen[nseen].obj = text_obj;
     seen[nseen].n = count;
-    seen[nseen].adder = text_adder[0];
     seen[nseen].y = y;
     seen[nseen].x = x;
     nseen++;
-    SDL_Log("text: src=%08X added=%08X %08X %08X n=%u x=%.0f-%.0f y=%.0f-%.0f %s frame=%llu", src,
-            text_adder[0], text_adder[1], text_adder[2], count, lo, hi, top, bot,
-            camera ? "camera" : "fixed", (unsigned long long)mdr_gfx_frame_count());
+    if (text_obj) {
+        uint32_t sp = MEM32(text_obj + 0x14u);      /* the string object: its characters from +6 */
+        for (int i = 0; sp && i < 47; i++) {
+            char c = (char)MEM8(sp + 6u + (uint32_t)i);
+            if (!c)
+                break;
+            str[i] = c >= 32 && c < 127 ? c : '?';
+            str[i + 1] = 0;
+        }
+    }
+    SDL_Log("text: obj=%08X at %.1f,%.1f \"%s\" n=%u x=%.0f-%.0f y=%.0f-%.0f %s%s frame=%llu", text_obj,
+            text_obj ? MEMF(text_obj) : 0.0f, text_obj ? MEMF(text_obj + 4u) : 0.0f, str, count, lo, hi, top, bot,
+            camera ? "camera" : "squeezed", text_fixed(text_obj) ? " (fixed layout)" : "",
+            (unsigned long long)mdr_gfx_frame_count());
 }
 
 static bool camera_placed(const mdr_draw *d, uint32_t count)
 {
     (void)count;
-    return queued_quads(d);
+    return queued_quads(d) && !text_fixed(text_obj);
 }
 
 /* Lines of camera-placed text, this frame's and the last's (pixels): a
@@ -2898,8 +2954,7 @@ static void submit_draw(uint32_t type, uint32_t base, uint32_t stride, uint32_t 
             box_note(&d, count, g.span[0], g.span[1], g.span[2], g.span[3]);
             if (want_text_anchor && on_box_near(g.span[0], g.span[1], g.span[2], g.span[3], count < 8 ? 48.0f : 0.0f))
                 want_text_anchor = false;   /* text on a fixed panel */
-            if (mdr_widescreen_active())
-                text_log(&d, count, g.span[0], g.span[1], g.span[2], g.span[3], want_text_anchor);
+            text_log(&d, count, g.span[0], g.span[1], g.span[2], g.span[3], want_text_anchor);
         }
         if (g.spanned && squeeze.k != 1.0f && want_text_anchor) {
             int rtw, rth;
