@@ -15,6 +15,7 @@
  * scaled with its aspect ratio kept. Debug switches (environment):
  *   MDR_SCREENSHOT=dir      save presented frames as BMP (first 300 saved)
  *   MDR_SCREENSHOT_EVERY=n  only every n-th frame
+ *   MDR_SCREENSHOT_FROM=n   from frame n on
  */
 
 #include <stdbool.h>

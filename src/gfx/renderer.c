@@ -134,6 +134,7 @@ static bool gamma_dirty = true;
 
 static const char *shot_dir;
 static int shot_every = 1;
+static uint64_t shot_from;     /* MDR_SCREENSHOT_FROM: the first frame saved */
 
 /* F11 dumps every thread's stack (hangs). F12 (or MDR_CAPTURE=frame): log every command of the next frame
  * ("capture:" lines) and save it as capture_<frame>.bmp in the working
@@ -3173,6 +3174,8 @@ static bool init_here(int width, int height)
     every = getenv("MDR_SCREENSHOT_EVERY");
     if (every && atoi(every) > 0)
         shot_every = atoi(every);
+    if (getenv("MDR_SCREENSHOT_FROM"))
+        shot_from = (uint64_t)atoll(getenv("MDR_SCREENSHOT_FROM"));
     return true;
 }
 
@@ -7374,7 +7377,8 @@ bool mdr_gfx_present(void)
          * screenshotted, so a debugging run reaches a stage at the game's
          * own pace on a slow (software) GPU. */
         static int no_draw = -1;
-        bool shot = shot_dir && frames <= 300 * (uint64_t)shot_every && frames % (uint64_t)shot_every == 0;
+        bool shot = shot_dir && frames >= shot_from && frames - shot_from <= 300 * (uint64_t)shot_every &&
+                    frames % (uint64_t)shot_every == 0;
         if (no_draw < 0)
             no_draw = getenv("MDR_NO_DRAW") && atoi(getenv("MDR_NO_DRAW")) != 0;
         if (no_draw && !shot && frames != capture_frame && frames + 1 != capture_frame) {
@@ -7388,7 +7392,8 @@ bool mdr_gfx_present(void)
 
 static bool shot_frame(const frame_data *f)
 {
-    return shot_dir && f->frame <= 300 * (uint64_t)shot_every && f->frame % (uint64_t)shot_every == 0;
+    return shot_dir && f->frame >= shot_from && f->frame - shot_from <= 300 * (uint64_t)shot_every &&
+           f->frame % (uint64_t)shot_every == 0;
 }
 
 /* Main thread: draw a handed-over frame and present it; with prev, the
