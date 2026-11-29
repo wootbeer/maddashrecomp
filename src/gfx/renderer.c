@@ -7196,7 +7196,17 @@ static void match_frames(frame_data *prev, frame_data *cur)
         }
     }
     undo_far_pairs(prev, cur);
-    pair_constants(prev, cur);
+    {   /* MDR_PAIR_CONSTS=1: never found a pair in Mad Dash's levels (its
+         * own tests leave out what it was for), and every unpaired draw
+         * against every draw of the frame before, 192 registers each, was
+         * most of a game frame's pairing at the first level's huts (12 ms,
+         * the picture stuttering). Off. */
+        static int on = -1;
+        if (on < 0)
+            on = getenv("MDR_PAIR_CONSTS") && atoi(getenv("MDR_PAIR_CONSTS")) != 0;
+        if (on)
+            pair_constants(prev, cur);
+    }
     MF_MARK(4);
     /* A camera cut: most things jumped. Show the new frame as it is. */
     {   /* A camera cut: over half of those on screen jumped. */
@@ -7730,7 +7740,7 @@ static void run_match(frame_data *prev, frame_data *cur)
             nd += cur->cmds[k].kind == CMD_DRAW;
         SDL_Log("interp: frame %llu: pairing took %.1f ms (%u draws, %u distances): passes %.1f (stray tests %.1f, "
                 "%u over changed vertices, %u of them; keys %.1f), across models %.1f, "
-                "wrong pairs %.1f, picture %.1f, logs %.1f", (unsigned long long)cur->frame, dm / 1e6, nd, dd_calls,
+                "wrong pairs %.1f, picture %.1f, logs and last checks %.1f", (unsigned long long)cur->frame, dm / 1e6, nd, dd_calls,
                 mf_ns[0] / 1e6, mf_stray_ns / 1e6, mf_stray_full, mf_stray_verts, mf_keys_ns / 1e6,
                 mf_ns[1] / 1e6, mf_ns[2] / 1e6, mf_ns[3] / 1e6, mf_ns[4] / 1e6);
     }
