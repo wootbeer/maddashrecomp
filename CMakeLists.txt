@@ -110,6 +110,10 @@ target_compile_definitions(MadDashRecomp PRIVATE MDR_VERSION="${PROJECT_VERSION}
 if(WIN32)
     enable_language(RC)
     target_sources(MadDashRecomp PRIVATE icons/app.rc)
+    # rc.exe reads the icon itself (no #include), so the build would not
+    # know to rebuild the resource when only app.ico changes.
+    set_source_files_properties(icons/app.rc PROPERTIES
+        OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icons/app.ico)
     # A console during development, so logs and --check output show;
     # releases have none (--log still writes the log).
     if(MDR_RELEASE)
