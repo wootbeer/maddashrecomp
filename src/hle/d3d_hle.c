@@ -2498,12 +2498,40 @@ static const uint32_t imm_callers[] = {
     0x001E26D7u, 0x001E28F3u, 0x001E2A8Fu, 0x001E2D10u, 0x001E83A0u,
     0x001E85F4u, 0x001EC846u, 0x001F08BCu, 0x001F0F59u, 0x001F0FC3u, 0x001F1018u,
 };
-static uint32_t text_src, text_up[2];
+static uint32_t text_src, text_up[2], text_adder[3];
+
+/* 0x001EC560 adds a record (at 0x0038DF88's pointer) to the depth-sorted
+ * list that 0x001EC670 draws at the frame's end: who added each one (its
+ * return and the next two code addresses up the stack), looked up again
+ * when the record is drawn. */
+#define ADDERS 4096
+static struct { uint32_t rec, who[3]; } adders[ADDERS];
+
+static void stack_code(uint32_t from, uint32_t *out, int n)
+{
+    for (uint32_t i = 0; i < 200 && n; i++) {
+        uint32_t v = MEM32(from + 4u * i);
+        if (v >= 0x00011000u && v < 0x0023B0C0u) {
+            *out++ = v;
+            n--;
+        }
+    }
+}
+
+void sub_001EC560_enter(void)
+{
+    uint32_t rec = MEM32(0x0038DF88u), slot = (rec >> 2) & (ADDERS - 1);
+    adders[slot].rec = rec;
+    adders[slot].who[0] = MEM32(g_esp);
+    adders[slot].who[1] = adders[slot].who[2] = 0;
+    stack_code(g_esp + 4u, &adders[slot].who[1], 2);
+}
 
 static void text_src_scan(void)
 {
     uint32_t i, at = 0;
     text_src = text_up[0] = text_up[1] = 0;
+    text_adder[0] = text_adder[1] = text_adder[2] = 0;
     for (i = 1; i < 96 && !at; i++) {
         uint32_t v = MEM32(g_esp + 4u * i);
         for (size_t k = 0; k < SDL_arraysize(imm_callers); k++)
@@ -2512,10 +2540,13 @@ static void text_src_scan(void)
                 at = i;
             }
     }
-    for (int n = 0; at && n < 2 && ++at < 160;) {
-        uint32_t v = MEM32(g_esp + 4u * at);
-        if (v >= 0x00011000u && v < 0x0023B0C0u)
-            text_up[n++] = v;
+    if (!at)
+        return;
+    stack_code(g_esp + 4u * (at + 1u), text_up, 2);
+    if (text_src == 0x001EC846u) {    /* from the sorted list: its record, the second argument less 8 */
+        uint32_t rec = MEM32(g_esp + 4u * (at + 2u)) - 8u, slot = (rec >> 2) & (ADDERS - 1);
+        if (adders[slot].rec == rec)
+            memcpy(text_adder, adders[slot].who, sizeof text_adder);
     }
 }
 
@@ -2523,22 +2554,24 @@ static void text_src_scan(void)
  * up to 400 lines: where it is and how it was taken. */
 static void text_log(const mdr_draw *d, uint32_t count, float lo, float hi, float top, float bot, bool camera)
 {
-    static struct { uint32_t src, n; int y, x; } seen[400];
+    static struct { uint32_t src, n, adder; int y, x; } seen[400];
     static int nseen;
     int y = (int)(top / 4.0f), x = (int)(lo / 4.0f);
     uint32_t src = text_src ? text_src : imm_src;
     if (!queued_quads(d) || nseen == 400)
         return;
     for (int i = 0; i < nseen; i++)
-        if (seen[i].src == src && seen[i].n == count && seen[i].y == y && seen[i].x == x)
+        if (seen[i].src == src && seen[i].adder == text_adder[0] && seen[i].n == count && seen[i].y == y &&
+            seen[i].x == x)
             return;
     seen[nseen].src = src;
     seen[nseen].n = count;
+    seen[nseen].adder = text_adder[0];
     seen[nseen].y = y;
     seen[nseen].x = x;
     nseen++;
-    SDL_Log("text: src=%08X up=%08X %08X args=%08X %08X %08X n=%u x=%.0f-%.0f y=%.0f-%.0f %s frame=%llu", src,
-            text_up[0], text_up[1], imm_arg[0], imm_arg[1], imm_arg[2], count, lo, hi, top, bot,
+    SDL_Log("text: src=%08X added=%08X %08X %08X n=%u x=%.0f-%.0f y=%.0f-%.0f %s frame=%llu", src,
+            text_adder[0], text_adder[1], text_adder[2], count, lo, hi, top, bot,
             camera ? "camera" : "fixed", (unsigned long long)mdr_gfx_frame_count());
 }
 
