@@ -87,11 +87,9 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    0x1ED0F5 from 0x121F7C) is narrowed about its anchor: rows_anchor for
    multi-line draws, line_anchor (shared left/right edges across the
    frame) for single lines; text on a fixed 2D box (on_box, the save popup)
-   is squeezed as any 2D. Open: the level select's text is fixed (same raw
-   places at 4:3 and 16:9, its panel 3D) but taken for camera-placed. Not
-   the layout's source: the four projection-matrix users (slot 0x8C),
-   0x188590 (frustum corners), the renderer's text methods (0x2BC860
-   slots 0x28-0x3C). Interpolation: menus not blended at all (race flag
+   is squeezed as any 2D. Text the scripts place by a fixed position
+   (0x85570, not 0x85590's projection) is squeezed too: the level
+   select's description, best time, RANDOM (MDR_TEXT_LOG=1 lists all). Interpolation: menus not blended at all (race flag
    per frame), race 2D never paired. HUD Edges moves the
    top-left group only, in races (progress line, a 512 x 8 texture).
    Water and shadow volumes (rebuilt each frame) blend by constants: the
@@ -115,7 +113,9 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
   functions; lavapipe (`apt-get install mesa-vulkan-drivers`),
   `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy`; `MDR_FAST=4`, `MDR_SCREENSHOT=dir`,
   `MDR_CAPTURE=frame`, `MDR_INPUT_SCRIPT` (from Orta; they need the D3D
-  and input hooks).
+  and input hooks), `MDR_SCREENSHOT_FROM`, `MDR_NO_DRAW=1`. The cloud's
+  files reach the title, Versus' character and level select (title at
+  frame ~5880; "5900:right:6,6100:a:6,6500:a:6,7600:a:6"), not races.
 - A lifted function against the original x86: `src/guest/bink_diff.c`
   saves guest memory around one call (MDR_BINK_DIFF=n), and Unicorn runs
   the same call from the XBE's code (found Bink's movsx bug, patch 0048).
