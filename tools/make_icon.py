@@ -1,4 +1,4 @@
-"""Draws the app icon: a white paw print dashing right on an orange badge.
+"""Draws the app icon: an orange paw print with a dark outline.
 
     python tools/make_icon.py        writes icons/app.png and icons/app.ico
 
@@ -26,39 +26,41 @@ def rotated_ellipse(d, cx, cy, rx, ry, angle, fill):
     d.polygon(pts, fill=fill)
 
 
-def paw(d, ox, oy, k):
-    """A paw print leaning forward (to the right): a heel pad and four toes."""
-    def e(cx, cy, rx, ry, ang):
-        rotated_ellipse(d, ox + cx * k, oy + cy * k, rx * k, ry * k, ang, 255)
-    # heel pad: rounded on top, three lobes along its bottom edge
-    e(0, 20, 135, 95, 0)
-    e(-80, 80, 62, 62, 0)
-    e(0, 100, 66, 62, 0)
-    e(80, 80, 62, 62, 0)
-    # toes, fanned over the pad
-    e(-175, -95, 52, 68, -25)
-    e(-75, -175, 56, 74, -8)
-    e(45, -180, 56, 74, 8)
-    e(150, -110, 52, 68, 25)
+def smooth(mask, r):
+    """Rounds a mask's corners: blurred, then cut at half."""
+    return mask.filter(ImageFilter.GaussianBlur(r)).point(lambda v: 255 if v >= 128 else 0)
+
+
+def grow(mask, r):
+    """The mask made about r wider all round (for the outline)."""
+    return mask.filter(ImageFilter.GaussianBlur(r)).point(lambda v: 255 if v >= 12 else 0)
+
+
+def paw():
+    """A paw print: one smooth heel pad, wider at the bottom, and four toes
+    fanned over it."""
+    m = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(m)
+    # heel pad: a rounded trapezoid, its bottom gently curved
+    top, bot, tl, tr, bl, br = 575, 815, 420, 604, 292, 732
+    pts = [(tl, top), (tr, top)]
+    for i in range(33):                      # the bottom curve, right to left
+        t = i / 32
+        pts.append((br - (br - bl) * t, bot + 45 * math.sin(math.pi * t)))
+    d.polygon(pts, fill=255)
+    m = smooth(m, 44)
+    d = ImageDraw.Draw(m)
+    for cx, cy, rx, ry, ang in ((232, 470, 62, 86, -32), (394, 300, 68, 94, -11),
+                                (630, 300, 68, 94, 11), (792, 470, 62, 86, 32)):
+        rotated_ellipse(d, cx, cy, rx, ry, ang, 255)
+    return m
 
 
 def draw(size_px):
+    shape = paw()
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.ellipse((24, 24, S - 24, S - 24), fill=(232, 98, 28, 255))      # orange badge
-    d.ellipse((24, 24, S - 24, S - 24), outline=(255, 205, 60, 255), width=22)
-    mark = Image.new("L", (S, S), 0)
-    md = ImageDraw.Draw(mark)
-    # speed streaks behind it: it is dashing to the right
-    for y, x0, w in ((400, 110, 210), (530, 80, 230), (660, 120, 200)):
-        md.rounded_rectangle((x0, y - 22, x0 + w, y + 22), radius=22, fill=255)
-    layer = Image.new("L", (S, S), 0)
-    paw(ImageDraw.Draw(layer), 590, 560, 1.25)
-    layer = layer.rotate(-18, resample=Image.BICUBIC, center=(590, 540))
-    mark = Image.composite(Image.new("L", (S, S), 255), mark, layer)
-    shadow = mark.filter(ImageFilter.GaussianBlur(10))
-    img.paste((120, 40, 10, 255), (10, 14), shadow.point(lambda v: v * 0.55))
-    img.paste((255, 250, 240, 255), (0, 0), mark)
+    img.paste((70, 30, 10, 255), (0, 0), grow(shape, 12))      # dark outline, so it shows on any background
+    img.paste((240, 120, 30, 255), (0, 0), shape)
     return img.resize((size_px, size_px), Image.LANCZOS)
 
 
