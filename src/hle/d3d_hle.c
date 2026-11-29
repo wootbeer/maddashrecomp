@@ -1150,6 +1150,8 @@ static void unpack_d3dcolor(uint32_t c, float out[4])
     out[3] = (float)(c >> 24) / 255.0f;
 }
 
+static void text_src_scan(void);    /* the widescreen text log, below */
+
 static void fill_draw_state(mdr_draw *d, bool pretransformed)
 {
     int rtw, rth;
@@ -1159,6 +1161,8 @@ static void fill_draw_state(mdr_draw *d, bool pretransformed)
     {   /* who drew it (captures): the D3D call's return, then up the ebp chain */
         uint32_t bp = g_ebp;
         d->caller[0] = MEM32(g_esp);
+        if (d->caller[0] == 0x001ED0F5u)
+            text_src_scan();
         for (int k = 1; k < 3; k++) {
             if (bp < 0x00010000u || bp >= 0x04000000u || (bp & 3))
                 break;
@@ -2486,6 +2490,35 @@ void sub_001ECBA0_enter(void)
         imm_arg[i] = MEM32(g_esp + 4u + 4u * (uint32_t)i);
 }
 
+/* Who drew the current queued text, read from the guest stack at End
+ * (no regeneration needed): the first return into one of 0x001ECBA0's ten
+ * callers above End's own, and the next two code addresses above that
+ * (likely return addresses further up). */
+static const uint32_t imm_callers[] = {
+    0x001E26D7u, 0x001E28F3u, 0x001E2A8Fu, 0x001E2D10u, 0x001E83A0u,
+    0x001E85F4u, 0x001EC846u, 0x001F08BCu, 0x001F0F59u, 0x001F0FC3u, 0x001F1018u,
+};
+static uint32_t text_src, text_up[2];
+
+static void text_src_scan(void)
+{
+    uint32_t i, at = 0;
+    text_src = text_up[0] = text_up[1] = 0;
+    for (i = 1; i < 96 && !at; i++) {
+        uint32_t v = MEM32(g_esp + 4u * i);
+        for (size_t k = 0; k < SDL_arraysize(imm_callers); k++)
+            if (v == imm_callers[k]) {
+                text_src = v;
+                at = i;
+            }
+    }
+    for (int n = 0; at && n < 2 && ++at < 160;) {
+        uint32_t v = MEM32(g_esp + 4u * at);
+        if (v >= 0x00011000u && v < 0x0023B0C0u)
+            text_up[n++] = v;
+    }
+}
+
 /* Each distinct piece of queued text once (by routine, size and place),
  * up to 400 lines: where it is and how it was taken. */
 static void text_log(const mdr_draw *d, uint32_t count, float lo, float hi, float top, float bot, bool camera)
@@ -2493,18 +2526,19 @@ static void text_log(const mdr_draw *d, uint32_t count, float lo, float hi, floa
     static struct { uint32_t src, n; int y, x; } seen[400];
     static int nseen;
     int y = (int)(top / 4.0f), x = (int)(lo / 4.0f);
+    uint32_t src = text_src ? text_src : imm_src;
     if (!queued_quads(d) || nseen == 400)
         return;
     for (int i = 0; i < nseen; i++)
-        if (seen[i].src == imm_src && seen[i].n == count && seen[i].y == y && seen[i].x == x)
+        if (seen[i].src == src && seen[i].n == count && seen[i].y == y && seen[i].x == x)
             return;
-    seen[nseen].src = imm_src;
+    seen[nseen].src = src;
     seen[nseen].n = count;
     seen[nseen].y = y;
     seen[nseen].x = x;
     nseen++;
-    SDL_Log("text: src=%08X args=%08X %08X %08X n=%u x=%.0f-%.0f y=%.0f-%.0f %s frame=%llu", imm_src,
-            imm_arg[0], imm_arg[1], imm_arg[2], count, lo, hi, top, bot,
+    SDL_Log("text: src=%08X up=%08X %08X args=%08X %08X %08X n=%u x=%.0f-%.0f y=%.0f-%.0f %s frame=%llu", src,
+            text_up[0], text_up[1], imm_arg[0], imm_arg[1], imm_arg[2], count, lo, hi, top, bot,
             camera ? "camera" : "fixed", (unsigned long long)mdr_gfx_frame_count());
 }
 
