@@ -2551,6 +2551,8 @@ static bool on_box_near(float lo, float hi, float top, float bot, float margin)
 {
     lo -= margin;
     hi += margin;
+    top -= margin;      /* and above and below: the tutorial's help box has */
+    bot += margin;      /* its frame's top and bottom strips just off its panel */
     for (int k = 0; k < 2; k++) {
         const float (*r)[4] = k ? boxes_last.r : boxes_now.r;
         int n = k ? boxes_last.n : boxes_now.n;
