@@ -31,7 +31,7 @@
 
 enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_MOVIES, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_SHADOWS, ITEM_VOLUME,
        ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_BOX, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_RUMBLE, ITEM_3D, ITEM_HRTF,
-       ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
+       ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_LEVELS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
        /* Picture (present.frag) */
@@ -84,7 +84,7 @@ static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
 static const int gameplay_items[] = { ITEM_LAUNCHER, ITEM_BACK };
 /* Cheats: changes to what the game allows, none of them saved into the
  * game's own save (src/guest/unlocks.c). */
-static const int cheats_items[] = { ITEM_CHARS, ITEM_BACK };
+static const int cheats_items[] = { ITEM_CHARS, ITEM_LEVELS, ITEM_BACK };
 /* Android's on-screen controls (src/android/touch_controls.c). */
 static const int touch_items[] = { ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_BACK };
 #ifdef __ANDROID__
@@ -391,6 +391,7 @@ static void change(int dir)
     case ITEM_VOLUME: s->master_volume = SDL_clamp(s->master_volume + 5 * dir, 0, 100); break;
     case ITEM_BOX:    s->unlock_box = !s->unlock_box; break;
     case ITEM_CHARS:  s->unlock_characters = !s->unlock_characters; break;
+    case ITEM_LEVELS: s->unlock_levels = !s->unlock_levels; break;
     case ITEM_LOGOS:  s->skip_logos = !s->skip_logos; break;
     case ITEM_LAUNCHER: s->skip_launcher = !s->skip_launcher; break;
     case ITEM_VSYNC:  s->vsync = (s->vsync + (dir < 0 ? 2 : 1)) % 3; break;
@@ -954,6 +955,7 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_PIC_SAT:      snprintf(v, n, "%d%%", s->pic_saturation); return s->pic_saturation / 200.0f;
     case ITEM_BOX:    snprintf(v, n, "%s", s->unlock_box ? "All open" : "Normal"); break;
     case ITEM_CHARS:  snprintf(v, n, "%s", s->unlock_characters ? "On" : "Off"); break;
+    case ITEM_LEVELS: snprintf(v, n, "%s", s->unlock_levels ? "On" : "Off"); break;
     case ITEM_LOGOS:  snprintf(v, n, "%s", s->skip_logos ? "On" : "Off"); break;
     case ITEM_LAUNCHER: snprintf(v, n, "%s", s->skip_launcher ? "On" : "Off"); break;
     case ITEM_VSYNC:  snprintf(v, n, "%s", s->vsync == MDR_VSYNC_OFF ? "Off" : s->vsync == MDR_VSYNC_FAST ? "Fast" : "On"); break;
@@ -1044,6 +1046,7 @@ static const char *label_of(int item)
     case ITEM_PIC_RESET:    return "Reset picture";
     case ITEM_BOX:    return "Pandora's Box";
     case ITEM_CHARS:  return "Unlock characters";
+    case ITEM_LEVELS: return "Unlock levels";
     case ITEM_LOGOS:  return "Skip logos";
     case ITEM_LAUNCHER: return "Skip launcher";
     case ITEM_VSYNC:  return "VSync";
@@ -1111,6 +1114,7 @@ static const char *help_of(int item)
     case ITEM_PIC_RESET:    return "Back to the game's own picture.";
     case ITEM_BOX:    return "All open: every extra unlocked.";
     case ITEM_CHARS:  return "All 15 in versus. Save kept.";
+    case ITEM_LEVELS: return "Every level to choose. Save kept.";
     case ITEM_LOGOS:  return "A press skips the boot logos.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
     case ITEM_VSYNC:  return "Fast/Off: more fps. Off tears.";
@@ -1177,7 +1181,7 @@ static const char *help_of(int item)
     case ITEM_GO_GAMEPLAY: return "Launcher, rumble.";
     case ITEM_GO_ADVANCED: return "Frame generation and more.";
     case ITEM_GO_TOUCH:    return "On-screen buttons: when, size.";
-    case ITEM_GO_CHEATS:   return "Unlock all characters.";
+    case ITEM_GO_CHEATS:   return "Unlock characters and levels.";
     }
     return "";
 }

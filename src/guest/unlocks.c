@@ -86,3 +86,62 @@ void sub_00092200(void)
     sub_00092200_gen();
     unlocked(answer);
 }
+
+/*
+ * Cheats: Unlock levels (unlock_levels).
+ *
+ * The level select (the start script's IsLevelAvailable) opens levels two
+ * ways. In versus, the first five always, the rest if a joined player has
+ * RegisteredPlayerList.HaveBeatLevelDecal for it: answered yes like the
+ * characters above. In the story, by the slot's count of levels completed
+ * (1: five levels, 5: six, 7: the King's, 8: the castle), which
+ * UpdateLevelsCompleted reads through GetStoryLevelsCompletedCount. The
+ * same count decides when the story makes you recruit a character
+ * (MustRecruitCharacter), so it is not raised everywhere: only for the
+ * read that follows UpdateLevelsCompleted's own log line, "Updating story
+ * levels completed count" (BaseScript.LogString, a no-op in the retail
+ * game). The natives' numbers in the script's registration (0x001305A0
+ * calls) agree: HaveAllDecals 0x11, GetStoryLevelsCompletedCount 0x32;
+ * BaseScript's PrintString, PrintNumber, LogString, LogNumber 0x0A-0x0D.
+ */
+
+static bool level_count_next;   /* the next count read is the level select's */
+
+/* BaseScript.LogString's thunk (its arguments' block at [esp+12], the
+ * string object first: length, then the characters from +6) */
+void sub_001AD2C0_enter(void)
+{
+    static const char marker[] = "Updating story levels completed count";
+    uint32_t args = MEM32(g_esp + 12u), str = args ? MEM32(args) : 0;
+    uint32_t i;
+
+    if (!str || MEM32(str) != sizeof marker - 1)
+        return;
+    for (i = 0; i < sizeof marker - 1; i++)
+        if (MEM8(str + 6u + i) != (uint8_t)marker[i])
+            return;
+    level_count_next = true;
+}
+
+/* RegisteredPlayerList.GetStoryLevelsCompletedCount (its answer an int) */
+extern void sub_000930C0_gen(void);
+void sub_000930C0(void)
+{
+    uint32_t answer = MEM32(g_esp + 4u);
+    bool for_select = level_count_next;
+
+    level_count_next = false;
+    sub_000930C0_gen();
+    if (for_select && mdr_settings_get()->unlock_levels && answer && MEM32(answer) < 9u)
+        MEM32(answer) = 9u;            /* every story level completed */
+}
+
+/* RegisteredPlayerList.HaveBeatLevelDecal (versus) */
+extern void sub_00091BD0_gen(void);
+void sub_00091BD0(void)
+{
+    uint32_t answer = MEM32(g_esp + 4u);
+    sub_00091BD0_gen();
+    if (mdr_settings_get()->unlock_levels && answer)
+        MEM8(answer) = 1;
+}
