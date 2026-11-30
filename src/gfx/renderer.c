@@ -4725,7 +4725,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             float t = P ? blend : 1.0f;
             /* Not screen-space draws (the HUD, full-screen passes): a
              * storm layer over the whole screen tinted everything. */
-            int tint = P && interp_tint && c->unpaired &&
+            int tint = P && interp_tint && c->unpaired && !c->consts_only &&   /* blended by constants: not */
                        !(gpu == 2 && (F->fvf_us[c->fvf].layout0[2] & MDR_FVF_PRE));
             if (gpu == 1) {
                 c->vu.blend_t[0] = t;
@@ -6270,6 +6270,114 @@ static void pair_constants(const frame_data *prev, frame_data *cur)
     }
 }
 
+/* 3D vertex-program draws left without a partner that read exactly the
+ * same constants as a draw that has one (same program, same render
+ * target): the same transform this frame, so the same move since the frame
+ * before -- the partner's previous constants serve for it too, blended
+ * over its own vertices (consts_only, as pair_constants). Terrain pieces
+ * coming into view have no partner of their own: shown as the newer frame
+ * while the pieces around them blended, where they met a seam opened for
+ * a game frame (the King's fortress, by the lava, many pieces appearing
+ * as one drives). Particles batched into one mesh (the lava's embers,
+ * rebuilt each frame) move with the camera the same way. An exact match of
+ * every register the program reads, by a hash index: cheap. */
+typedef struct { uint64_t key; uint32_t cmd; } twin_key;
+
+static int twin_key_cmp(const void *x, const void *y)
+{
+    const twin_key *a = x, *b = y;
+    if (a->key != b->key)
+        return a->key < b->key ? -1 : 1;
+    return a->cmd < b->cmd ? -1 : a->cmd > b->cmd;
+}
+
+static bool twin_consts_ok(const frame_data *f, const command *c)
+{
+    return c->kind == CMD_DRAW && c->vsh && c->vu.info[0] >= 0 && c->vu.info[2] >= 0 &&
+           (uint32_t)c->vu.info[2] + 192 <= f->nvconsts && c->vu.blend_t[1] == 0.0f && is_3d(f, c) &&
+           !(SDL_fabsf(c->anchor[3] - 1.0f) < 1e-4f && SDL_fabsf(c->anchor[7] - 1.0f) < 1e-4f);
+}
+
+static uint64_t twin_hash(const frame_data *f, const command *c, uint64_t target)
+{
+    uint64_t h = 1469598103934665603ull ^ target;
+    const float *k = f->vconsts[c->vu.info[2]];
+    h = (h ^ (uint32_t)c->vu.info[0]) * 1099511628211ull;
+    h = (h ^ (uint32_t)c->vu.info[1]) * 1099511628211ull;
+    for (int q = 0; q < 192; q++) {
+        if (!(c->consts_read[q >> 3] >> (q & 7) & 1))
+            continue;
+        for (int e = 0; e < 4; e++) {
+            uint32_t v;
+            memcpy(&v, &k[4 * q + e], 4);
+            h = (h ^ v) * 1099511628211ull;
+        }
+    }
+    return h;
+}
+
+static uint32_t pair_twins(frame_data *cur)
+{
+    static twin_key *keys;
+    static uint64_t *tgt;
+    static uint32_t cap_keys, cap_tgt;
+    uint32_t nk = 0, n = 0;
+    uint64_t t = 0;
+
+    tgt = grow(tgt, &cap_tgt, cur->ncmds + 1, sizeof *tgt);
+    keys = grow(keys, &cap_keys, cur->ncmds + 1, sizeof *keys);
+    for (uint32_t k = 0; k < cur->ncmds; k++) {
+        const command *c = &cur->cmds[k];
+        if (c->kind == CMD_TARGET)
+            t = target_key(c);
+        tgt[k] = t;
+        /* A partner of its own, on its own constants (not one blended by
+         * constants alone, and not one whose program switched). */
+        if (!twin_consts_ok(cur, c) || c->unpaired || c->consts_only || c->vu.interp[0] < 0)
+            continue;
+        keys[nk].key = twin_hash(cur, c, t);
+        keys[nk].cmd = k;
+        nk++;
+    }
+    if (!nk)
+        return 0;
+    qsort(keys, nk, sizeof *keys, twin_key_cmp);
+    for (uint32_t k = 0; k < cur->ncmds; k++) {
+        command *c = &cur->cmds[k];
+        uint64_t want;
+        uint32_t lo = 0, hi = nk;
+        if (!twin_consts_ok(cur, c) || !c->unpaired || c->consts_only)
+            continue;
+        want = twin_hash(cur, c, tgt[k]);
+        while (lo < hi) {
+            uint32_t mid = (lo + hi) / 2;
+            if (keys[mid].key < want)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        for (uint32_t ki = lo; ki < nk && keys[ki].key == want; ki++) {
+            const command *tw = &cur->cmds[keys[ki].cmd];
+            const float *a = cur->vconsts[c->vu.info[2]], *b = cur->vconsts[tw->vu.info[2]];
+            bool same = tw->vu.info[0] == c->vu.info[0] && tw->vu.info[1] == c->vu.info[1] &&
+                        tgt[keys[ki].cmd] == tgt[k] && memcmp(tw->consts_read, c->consts_read, sizeof c->consts_read) == 0;
+            for (int q = 0; q < 192 && same; q++)
+                if (c->consts_read[q >> 3] >> (q & 7) & 1)
+                    same = memcmp(&a[4 * q], &b[4 * q], 16) == 0;
+            if (!same)
+                continue;           /* a hash collision */
+            c->vu.interp[0] = tw->vu.interp[0];
+            c->vu.interp[1] = 0;    /* its own streams alone */
+            memcpy(c->vu.prev_scale, tw->vu.prev_scale, sizeof c->vu.prev_scale);
+            memcpy(c->vu.prev_offset, tw->vu.prev_offset, sizeof c->vu.prev_offset);
+            c->consts_only = true;
+            n++;
+            break;
+        }
+    }
+    return n;
+}
+
 static void match_frames(frame_data *prev, frame_data *cur)
 {
     Uint64 mf_t0 = SDL_GetTicksNS();
@@ -7305,6 +7413,18 @@ static void match_frames(frame_data *prev, frame_data *cur)
             on = getenv("MDR_PAIR_CONSTS") && atoi(getenv("MDR_PAIR_CONSTS")) != 0;
         if (on)
             pair_constants(prev, cur);
+    }
+    {   /* Unpartnered 3D program draws on a partnered one's exact constants. */
+        uint32_t nt = pair_twins(cur);
+        static uint64_t win;
+        static uint32_t logs;
+        if (cur->frame >= win + 600) {
+            win = cur->frame;
+            logs = 0;
+        }
+        if (nt && logs++ < 2)
+            SDL_Log("interp: frame %llu: %u draws without a partner blended on a partnered twin's constants",
+                    (unsigned long long)cur->frame, nt);
     }
     MF_MARK(4);
     /* A camera cut: most things jumped. Show the new frame as it is. */
