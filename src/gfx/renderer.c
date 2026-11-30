@@ -6473,10 +6473,15 @@ static void match_frames(frame_data *prev, frame_data *cur)
                             for (uint32_t q = 0; q < nc2; q++)
                                 if (cand[q].b == cand[k].b && q != k && cand[q].d < sec)
                                     sec = cand[q].d;
-                            SDL_Log("grp: cmd %u kind %d na %u n %u nv %u b %u -> a %u d %g best %g second %g%s",
+                            float ca[8] = { 0 }, cb[8] = { 0 };
+                            corners_of(prev, &prev->cmds[pk[i + cand[k].a].cmd], ca);
+                            corners_of(cur, c0, cb);
+                            SDL_Log("grp: cmd %u kind %d na %u n %u nv %u b %u -> a %u d %g best %g second %g%s "
+                                    "corners now %g %g %g %g | %g %g %g %g before %g %g %g %g | %g %g %g %g",
                                     ck[j + cand[k].b].cmd, c0->vsh ? 1 : c0->fvf >= 0 ? 2 : 3, na, n, c0->id_nv,
                                     cand[k].b, cand[k].a, cand[k].d, best[cand[k].b], sec,
-                                    forced[cand[k].b] ? " FORCED" : "");
+                                    forced[cand[k].b] ? " FORCED" : "", cb[0], cb[1], cb[2], cb[3], cb[4], cb[5],
+                                    cb[6], cb[7], ca[0], ca[1], ca[2], ca[3], ca[4], ca[5], ca[6], ca[7]);
                         }
                     }
             }
