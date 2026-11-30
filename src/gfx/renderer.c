@@ -6025,6 +6025,7 @@ typedef struct pair_cand {
     float d;
     uint16_t a, b;      /* index in the group: previous frame, this frame */
 } pair_cand;
+#define GROUP_MAX 1024     /* alike draws a group may have to be paired (match_frames) */
 
 static int cmp_cand(const void *x, const void *y)
 {
@@ -6341,9 +6342,16 @@ static void match_frames(frame_data *prev, frame_data *cur)
                          cur->cmds[ck[j].cmd].id_nv);
             }
         }
-        if (i2 - i <= 256 && j2 - j <= 256) {
-            uint32_t na = i2 - i, n = j2 - j, order[256];
-            bool forced[256] = { false };
+        /* Groups up to GROUP_MAX: over 256, as before, a whole group went
+         * unblended. The King's fortress draws its ground and hills as
+         * about 485 alike four-vertex pieces: all of them showed the
+         * newer frame while the rest of the world blended, and where they
+         * met blended pieces (and smaller groups that paired on some
+         * frames) the seams opened and closed at the screen's rate. */
+        if (i2 - i <= GROUP_MAX && j2 - j <= GROUP_MAX) {
+            uint32_t na = i2 - i, n = j2 - j;
+            static uint32_t order[GROUP_MAX];
+            static bool forced[GROUP_MAX];
             static pair_cand *cand;
             static uint32_t cap_cand;
 
@@ -6357,7 +6365,9 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 order[0] = 0;
                 forced[0] = false;
             } else {
-                bool used_a[256] = { false }, used_b[256] = { false };
+                static bool used_a[GROUP_MAX], used_b[GROUP_MAX];
+                memset(used_a, 0, na);
+                memset(used_b, 0, n);
                 uint32_t nc2 = 0;
                 cand = grow(cand, &cap_cand, na * n, sizeof *cand);
                 /* A big group (episode 10's boss: 247 alike crystal spikes, 61,000
@@ -6366,8 +6376,8 @@ static void match_frames(frame_data *prev, frame_data *cur)
                  * not to every one. Groups up to 64 x 64 as before. */
                 bool big = na * n > 4096;
                 enum { NEAR_K = 6 };
-                static uint16_t near_a[256][NEAR_K];
-                static uint8_t near_n[256];
+                static uint16_t near_a[GROUP_MAX][NEAR_K];
+                static uint8_t near_n[GROUP_MAX];
                 if (big)
                     for (uint32_t b = 0; b < n; b++) {
                         float nd[NEAR_K];
@@ -6413,7 +6423,7 @@ static void match_frames(frame_data *prev, frame_data *cur)
                         cand[nc2].b = (uint16_t)b;
                         nc2++;
                     }
-                float best[256], second[256];
+                static float best[GROUP_MAX], second[GROUP_MAX];
                 for (uint32_t b = 0; b < n; b++)
                     best[b] = second[b] = 3.4e38f;
                 for (uint32_t k = 0; k < nc2; k++)
