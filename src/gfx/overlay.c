@@ -31,32 +31,34 @@
 
 enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_MOVIES, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_SHADOWS, ITEM_VOLUME,
        ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_BOX, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_RUMBLE, ITEM_3D, ITEM_HRTF,
-       ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
+       ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
        /* Picture (present.frag) */
        ITEM_PIC_LOOK, ITEM_PIC_BLOOM, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT, ITEM_PIC_RESET,
        /* links to the pages, and back */
-       ITEM_GO_DISPLAY, ITEM_GO_PICTURE, ITEM_GO_SOUND, ITEM_GO_GAMEPLAY, ITEM_GO_ADVANCED, ITEM_GO_TOUCH, ITEM_BACK,
+       ITEM_GO_DISPLAY, ITEM_GO_PICTURE, ITEM_GO_SOUND, ITEM_GO_GAMEPLAY, ITEM_GO_ADVANCED, ITEM_GO_CHEATS, ITEM_GO_TOUCH,
+       ITEM_BACK,
        ITEM_COUNT };
 
 /* The menu is pages: a short main list (the game's, or the launcher's
  * before the game starts) of links, and a page per subject. */
-enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_PICTURE, PAGE_SOUND, PAGE_GAMEPLAY, PAGE_ADVANCED, PAGE_TOUCH, PAGE_COUNT };
+enum { PAGE_MAIN, PAGE_DISPLAY, PAGE_PICTURE, PAGE_SOUND, PAGE_GAMEPLAY, PAGE_ADVANCED, PAGE_TOUCH, PAGE_CHEATS,
+       PAGE_COUNT };
 static const char *page_names[PAGE_COUNT] = { "OPTIONS", "DISPLAY", "PICTURE", "SOUND", "GAMEPLAY", "ADVANCED",
-                                              "TOUCH" };
+                                              "TOUCH", "CHEATS" };
 
 #ifdef __ANDROID__
 /* Touch controls, a page of their own under Controls. */
 static const int game_main[] = { ITEM_GO_DISPLAY, ITEM_GO_SOUND, ITEM_GO_GAMEPLAY,
-                                 ITEM_GO_ADVANCED, ITEM_CONTROLS, ITEM_GO_TOUCH, ITEM_CLOSE, ITEM_QUIT };
+                                 ITEM_GO_ADVANCED, ITEM_GO_CHEATS, ITEM_CONTROLS, ITEM_GO_TOUCH, ITEM_CLOSE, ITEM_QUIT };
 static const int launcher_main[] = { ITEM_START, ITEM_PICK, ITEM_GO_DISPLAY, ITEM_GO_SOUND,
-                                     ITEM_GO_GAMEPLAY, ITEM_GO_ADVANCED, ITEM_CONTROLS, ITEM_GO_TOUCH, ITEM_EXIT };
+                                     ITEM_GO_GAMEPLAY, ITEM_GO_ADVANCED, ITEM_GO_CHEATS, ITEM_CONTROLS, ITEM_GO_TOUCH, ITEM_EXIT };
 #else
 static const int game_main[] = { ITEM_GO_DISPLAY, ITEM_GO_SOUND, ITEM_GO_GAMEPLAY,
-                                 ITEM_GO_ADVANCED, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT };
+                                 ITEM_GO_ADVANCED, ITEM_GO_CHEATS, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT };
 static const int launcher_main[] = { ITEM_START, ITEM_PICK, ITEM_GO_DISPLAY, ITEM_GO_SOUND,
-                                     ITEM_GO_GAMEPLAY, ITEM_GO_ADVANCED, ITEM_CONTROLS, ITEM_EXIT };
+                                     ITEM_GO_GAMEPLAY, ITEM_GO_ADVANCED, ITEM_GO_CHEATS, ITEM_CONTROLS, ITEM_EXIT };
 #endif
 /* Picture is a page under Display (page_back returns there). */
 #ifdef __ANDROID__
@@ -80,6 +82,9 @@ static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
  * ITEM_RUMBLE too: Mad Dash never sets a controller's motors (no
  * XInputSetState call). */
 static const int gameplay_items[] = { ITEM_LAUNCHER, ITEM_BACK };
+/* Cheats: changes to what the game allows, none of them saved into the
+ * game's own save (src/guest/unlocks.c). */
+static const int cheats_items[] = { ITEM_CHARS, ITEM_BACK };
 /* Android's on-screen controls (src/android/touch_controls.c). */
 static const int touch_items[] = { ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_BACK };
 #ifdef __ANDROID__
@@ -109,6 +114,7 @@ static const int *page_items(int *n)
     case PAGE_GAMEPLAY: return PAGE_OF(gameplay_items);
     case PAGE_ADVANCED: return launcher ? PAGE_OF(advanced_launcher) : PAGE_OF(advanced_game);
     case PAGE_TOUCH:    return PAGE_OF(touch_items);
+    case PAGE_CHEATS:   return PAGE_OF(cheats_items);
     default:            return launcher ? PAGE_OF(launcher_main) : PAGE_OF(game_main);
     }
 #undef PAGE_OF
@@ -323,7 +329,7 @@ static void go_page(int p)
 static void page_back(void)
 {
     static const int link[PAGE_COUNT] = { 0, ITEM_GO_DISPLAY, ITEM_GO_PICTURE, ITEM_GO_SOUND, ITEM_GO_GAMEPLAY,
-                                          ITEM_GO_ADVANCED, ITEM_GO_TOUCH };
+                                          ITEM_GO_ADVANCED, ITEM_GO_TOUCH, ITEM_GO_CHEATS };
     int from = page;
     page = from == PAGE_PICTURE ? PAGE_DISPLAY : PAGE_MAIN;
     selected = index_of(link[from]);
@@ -384,6 +390,7 @@ static void change(int dir)
     case ITEM_SOFT:   s->soft_filter = !s->soft_filter; break;
     case ITEM_VOLUME: s->master_volume = SDL_clamp(s->master_volume + 5 * dir, 0, 100); break;
     case ITEM_BOX:    s->unlock_box = !s->unlock_box; break;
+    case ITEM_CHARS:  s->unlock_characters = !s->unlock_characters; break;
     case ITEM_LOGOS:  s->skip_logos = !s->skip_logos; break;
     case ITEM_LAUNCHER: s->skip_launcher = !s->skip_launcher; break;
     case ITEM_VSYNC:  s->vsync = (s->vsync + (dir < 0 ? 2 : 1)) % 3; break;
@@ -436,6 +443,7 @@ static void change(int dir)
     case ITEM_GO_GAMEPLAY: if (dir > 0) go_page(PAGE_GAMEPLAY); break;
     case ITEM_GO_ADVANCED: if (dir > 0) go_page(PAGE_ADVANCED); break;
     case ITEM_GO_TOUCH:    if (dir > 0) go_page(PAGE_TOUCH); break;
+    case ITEM_GO_CHEATS:   if (dir > 0) go_page(PAGE_CHEATS); break;
     case ITEM_BACK:        if (dir > 0) page_back(); break;
     }
     dirty = true;
@@ -945,6 +953,7 @@ static float value_of(int item, char *v, size_t n)
                             return (s->pic_gamma - 50) / 150.0f;
     case ITEM_PIC_SAT:      snprintf(v, n, "%d%%", s->pic_saturation); return s->pic_saturation / 200.0f;
     case ITEM_BOX:    snprintf(v, n, "%s", s->unlock_box ? "All open" : "Normal"); break;
+    case ITEM_CHARS:  snprintf(v, n, "%s", s->unlock_characters ? "On" : "Off"); break;
     case ITEM_LOGOS:  snprintf(v, n, "%s", s->skip_logos ? "On" : "Off"); break;
     case ITEM_LAUNCHER: snprintf(v, n, "%s", s->skip_launcher ? "On" : "Off"); break;
     case ITEM_VSYNC:  snprintf(v, n, "%s", s->vsync == MDR_VSYNC_OFF ? "Off" : s->vsync == MDR_VSYNC_FAST ? "Fast" : "On"); break;
@@ -1006,7 +1015,7 @@ static float value_of(int item, char *v, size_t n)
         break;
     }
     case ITEM_GO_DISPLAY: case ITEM_GO_PICTURE: case ITEM_GO_SOUND: case ITEM_GO_GAMEPLAY:
-    case ITEM_GO_ADVANCED: case ITEM_GO_TOUCH: case ITEM_CONTROLS:
+    case ITEM_GO_ADVANCED: case ITEM_GO_TOUCH: case ITEM_GO_CHEATS: case ITEM_CONTROLS:
         snprintf(v, n, ">"); break;
     }
     return -1.0f;
@@ -1034,6 +1043,7 @@ static const char *label_of(int item)
     case ITEM_PIC_SAT:      return "Saturation";
     case ITEM_PIC_RESET:    return "Reset picture";
     case ITEM_BOX:    return "Pandora's Box";
+    case ITEM_CHARS:  return "Unlock characters";
     case ITEM_LOGOS:  return "Skip logos";
     case ITEM_LAUNCHER: return "Skip launcher";
     case ITEM_VSYNC:  return "VSync";
@@ -1066,6 +1076,7 @@ static const char *label_of(int item)
     case ITEM_GO_GAMEPLAY: return "Gameplay";
     case ITEM_GO_ADVANCED: return "Advanced";
     case ITEM_GO_TOUCH:    return "Touch controls";
+    case ITEM_GO_CHEATS:   return "Cheats";
     }
     return "";
 }
@@ -1099,6 +1110,7 @@ static const char *help_of(int item)
     case ITEM_PIC_SAT:      return "How strong the colors are.";
     case ITEM_PIC_RESET:    return "Back to the game's own picture.";
     case ITEM_BOX:    return "All open: every extra unlocked.";
+    case ITEM_CHARS:  return "All 15 in versus. Save kept.";
     case ITEM_LOGOS:  return "A press skips the boot logos.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
     case ITEM_VSYNC:  return "Fast/Off: more fps. Off tears.";
@@ -1165,6 +1177,7 @@ static const char *help_of(int item)
     case ITEM_GO_GAMEPLAY: return "Launcher, rumble.";
     case ITEM_GO_ADVANCED: return "Frame generation and more.";
     case ITEM_GO_TOUCH:    return "On-screen buttons: when, size.";
+    case ITEM_GO_CHEATS:   return "Unlock all characters.";
     }
     return "";
 }

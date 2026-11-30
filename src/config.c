@@ -244,6 +244,8 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
             settings.mouse_speed = clamp_int(SDL_atoi(value), 10, 400);
         else if (strcmp(line, "unlock_box") == 0)
             settings.unlock_box = SDL_atoi(value) != 0;
+        else if (strcmp(line, "unlock_characters") == 0)
+            settings.unlock_characters = SDL_atoi(value) != 0;
         else if (strcmp(line, "skip_logos") == 0)
             settings.skip_logos = SDL_atoi(value) != 0;
         else if (strcmp(line, "skip_launcher") == 0)
@@ -319,6 +321,7 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  "mouse_aim=%d\n"
                  "mouse_speed=%d\n"
                  "unlock_box=%d\n"
+                 "unlock_characters=%d\n"
                  "skip_logos=%d\n"
                  "skip_launcher=%d\n"
                  "rumble=%d\n"
@@ -349,7 +352,7 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  settings.fps30 ? 30 : 60,
                  settings.shadow_original ? "low" : "high",
                  settings.win_x, settings.win_y, settings.win_w, settings.win_h, settings.win_maximized,
-                 settings.mouse_aim, settings.mouse_speed, settings.unlock_box, settings.skip_logos, settings.skip_launcher, settings.rumble,
+                 settings.mouse_aim, settings.mouse_speed, settings.unlock_box, settings.unlock_characters, settings.skip_logos, settings.skip_launcher, settings.rumble,
                  settings.touch_buttons == MDR_TOUCH_ALWAYS ? "always" : settings.touch_buttons == MDR_TOUCH_OFF ? "off" : "auto",
                  settings.touch_size, settings.touch_opacity, settings.gpu_driver, settings.depth_reversed,
                  settings.picture_crt, settings.pic_brightness, settings.pic_contrast, settings.pic_gamma,

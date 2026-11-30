@@ -44,7 +44,8 @@ typedef struct mdr_settings {
     bool win_maximized;
     bool mouse_aim;         /* the mouse steers the left stick (input_hle.c) */
     int  mouse_speed;       /* 10-400 % */
-    bool unlock_box;        /* every Pandora's Box item open, the save untouched (src/guest/unlocks.c) */
+    bool unlock_box;        /* Orta Recomp's Pandora's Box option, unused in Mad Dash (not in the menu) */
+    bool unlock_characters; /* Cheats: every character choosable, the save untouched (src/guest/unlocks.c) */
     bool skip_logos;        /* a press during the boot logos goes to the title (src/guest/intro_skip.c) */
     bool skip_launcher;     /* start the game without the launcher (src/main.c; Shift held shows it) */
     int  rumble;            /* controller vibration strength, 0-100 % (src/hle/input_hle.c) */
