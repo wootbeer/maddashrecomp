@@ -5744,9 +5744,24 @@ static bool draw_corners(const frame_data *f, const command *c, float out[8])
  * pick a big group's few nearest before the full distance. */
 static bool corners_of(const frame_data *f, const command *c, float out[8]);
 
+/* The same piece, by its first and last vertices' raw positions alike in
+ * both frames. Terrain is hundreds of alike four-vertex pieces written into
+ * one shared buffer, each with its own place in the level: by where they
+ * land on screen alone, a piece near the camera moved further than to its
+ * neighbour's place, the neighbour was taken as its nearest, and pieces
+ * left without a partner opened seams (the King's fortress, by the lava).
+ * A thousandth of the distance, not none: a pack of one model has the same
+ * raw positions for every member, which still tell apart by where they are. */
+static bool same_corners(const frame_data *pf, const command *pc, const frame_data *cf, const command *c)
+{
+    float a4[8], b4[8];
+    return corners_of(pf, pc, a4) && corners_of(cf, c, b4) && memcmp(a4, b4, sizeof a4) == 0;
+}
+
 static float near_of(const frame_data *pf, const command *pc, const frame_data *cf, const command *c)
 {
     float d = 0.0f;
+    bool same = same_corners(pf, pc, cf, c);
     if (c->fvf >= 0 && pc->fvf >= 0) {
         const mdr_fvf_uniforms *u = &cf->fvf_us[c->fvf], *pu = &pf->fvf_us[pc->fvf];
         for (int i = 12; i < 16; i++)
@@ -5763,6 +5778,8 @@ static float near_of(const frame_data *pf, const command *pc, const frame_data *
                 if (a4[i] == a4[i] && b4[i] == b4[i])
                     d += SDL_fabsf(a4[i] - b4[i]);
     }
+    if (same)
+        d *= 1e-3f;
     return d == d ? d : 3.4e38f;
 }
 
@@ -5839,14 +5856,16 @@ static float draw_distance(const frame_data *pf, const command *pc, const frame_
          * which shaders/vsh.vert undoes); z and w are depth, and summed in
          * they swamped the position (a ship's own move measured 396 against
          * 453 for another ship, and packs swapped). x, y only. */
-        float e = (pc->id_src == c->id_src ? 0.0f : 1e-3f) + vsh_other;
+        float e = 0.0f;
         for (int k = 0; k < 2; k++) {
             const float *a = pc->anchor + 4 * k, *b = c->anchor + 4 * k;
             float dx = a[0] - b[0], dy = a[1] - b[1];
             if (dx == dx && dy == dy)       /* not NaN */
                 e += SDL_fabsf(dx) + SDL_fabsf(dy);
         }
-        return e;
+        if (same_corners(pf, pc, cf, c))    /* the same piece (near_of) */
+            e *= 1e-3f;
+        return e + (pc->id_src == c->id_src ? 0.0f : 1e-3f) + vsh_other;
     }
     if (c->vsh && (c->vu.info[2] < 0 || (uint32_t)c->vu.info[2] + 192 > cf->nvconsts ||
                    pc->vu.info[2] < 0 || (uint32_t)pc->vu.info[2] + 192 > pf->nvconsts))
@@ -6863,6 +6882,16 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     lo = mid + 1;
                 else
                     hi = mid;
+            }
+            {   /* Among many alike (terrain: hundreds of one piece) no one is
+                 * twice as near as the next, and each candidate costs up to
+                 * 192 registers: 100-240 ms a frame by the King's lava once
+                 * its groups paired (and left a few without a partner). */
+                uint32_t run = 0;
+                while (lo + run < nkeys && keys[lo + run].key == want && run <= 16)
+                    run++;
+                if (run > 16)
+                    continue;
             }
             for (uint32_t ki = lo; ki < nkeys && keys[ki].key == want; ki++) {
                 uint32_t q = keys[ki].q;
