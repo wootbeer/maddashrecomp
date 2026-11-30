@@ -6500,8 +6500,11 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 /* A big group (episode 10's boss: 247 alike crystal spikes, 61,000
                  * pairs a frame, most of the main thread): each draw's full
                  * distance only to its few nearest by where it is (near_of),
-                 * not to every one. Groups up to 64 x 64 as before. */
-                bool big = na * n > 4096;
+                 * not to every one. Groups up to 16 x 16 as before. */
+                /* Over 16 x 16 (was 64 x 64): by the King's lava, with its
+                 * terrain and embers paired, the full distance for every
+                 * pair was 30,000 a frame and pairing 15 ms of the 16.7. */
+                bool big = na * n > 256;
                 enum { NEAR_K = 6 };
                 static uint16_t near_a[GROUP_MAX][NEAR_K];
                 static uint8_t near_n[GROUP_MAX];
