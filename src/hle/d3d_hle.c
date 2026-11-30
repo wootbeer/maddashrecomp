@@ -1322,20 +1322,6 @@ static void fill_draw_state(mdr_draw *d, bool pretransformed)
             d->ff.ps_final[1] = (int32_t)MEM32(def + 4 * 9);
             d->ff.ps_final[2] = (int32_t)MEM32(def + 4 * 53);
             d->ff.ps_final[3] = (int32_t)MEM32(def + 4 * 54);
-            {   /* TEMP: bump modes in use */
-                static uint32_t seen[32];
-                static int nseen;
-                uint32_t tm = (uint32_t)d->ff.ps_final[3];
-                bool bump = false, known = false;
-                for (int k = 0; k < 4; k++)
-                    bump = bump || ((tm >> (5 * k)) & 31) == 6 || ((tm >> (5 * k)) & 31) == 7;
-                for (int k = 0; k < nseen; k++)
-                    known = known || seen[k] == tm;
-                if (bump && !known && nseen < 32) {
-                    seen[nseen++] = tm;
-                    SDL_Log("bump: texture modes %08X frame=%llu", tm, (unsigned long long)mdr_gfx_frame_count());
-                }
-            }
             unpack_d3dcolor(MEM32(def + 4 * 43), d->ff.ps_fc0);
             unpack_d3dcolor(MEM32(def + 4 * 44), d->ff.ps_fc1);
             {   /* 59 PSFinalCombinerConstants: which SetPixelShaderConstant

@@ -4918,6 +4918,30 @@ static void capture_vsh(void)
     cpu_vsh = false;
 }
 
+/* The across-models search's index (match_frames): a frame's vertex-program
+ * draws by what a candidate must share, sorted by key, then by place. */
+typedef struct { uint64_t key; uint32_t q; } lod_key;
+
+static uint64_t lod_hash(uint64_t target, int32_t w0, int32_t w1, uint64_t tex)
+{
+    uint64_t h = 1469598103934665603ull;
+    uint64_t v[4] = { target, (uint32_t)w0, (uint32_t)w1, tex };
+    for (int i = 0; i < 4; i++) {
+        h ^= v[i];
+        h *= 1099511628211ull;
+        h ^= h >> 29;
+    }
+    return h;
+}
+
+static int lod_key_cmp(const void *x, const void *y)
+{
+    const lod_key *a = x, *b = y;
+    if (a->key != b->key)
+        return a->key < b->key ? -1 : 1;
+    return a->q < b->q ? -1 : a->q > b->q;
+}
+
 /* MDR_CAPTURE_INTERP=1: at the capture frame, save the frame between the
  * one before and it at t 0, 0.5 and 1 (capture_<frame>_t000.bmp, _t050,
  * _t100): matched draws should sit halfway in the middle one. */
@@ -6782,7 +6806,9 @@ static void match_frames(frame_data *prev, frame_data *cur)
      * nearest at least twice as near as the next. */
     {
         static uint64_t *tp, *tc;
-        static uint32_t cap_tp, cap_tc;
+        static lod_key *keys;
+        static uint32_t cap_tp, cap_tc, cap_keys;
+        uint32_t nkeys = 0;
         uint64_t t = 0;
         tp = grow(tp, &cap_tp, prev->ncmds + 1, sizeof *tp);
         tc = grow(tc, &cap_tc, cur->ncmds + 1, sizeof *tc);
@@ -6797,13 +6823,39 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 t = target_key(&cur->cmds[k]);
             tc[k] = t;
         }
+        /* The frame before's vertex-program draws, sorted by what a
+         * candidate must share (target, program words, first texture): each
+         * draw below looks only at its own key's run, in the frame's order
+         * as before. Scanning every draw for each was most of the pairing
+         * on levels of 1500 draws (King's fortress: up to 8 ms a frame). */
+        keys = grow(keys, &cap_keys, prev->ncmds + 1, sizeof *keys);
+        for (uint32_t q = 0; q < prev->ncmds; q++) {
+            const command *pc = &prev->cmds[q];
+            if (pc->kind != CMD_DRAW || !pc->vsh)
+                continue;
+            keys[nkeys].key = lod_hash(tp[q], pc->vu.info[0], pc->vu.info[1], pc->draw.tex[0].data);
+            keys[nkeys].q = q;
+            nkeys++;
+        }
+        qsort(keys, nkeys, sizeof *keys, lod_key_cmp);
         for (uint32_t k = 0; k < cur->ncmds; k++) {
             command *c = &cur->cmds[k];
             float best = 3.4e38f, next = 3.4e38f;
             int32_t bi = -1;
+            uint64_t want;
+            uint32_t lo = 0, hi = nkeys;
             if (c->kind != CMD_DRAW || !c->vsh || !c->unpaired || !c->id_src || (grouped[k] && !c->no_partner))
                 continue;           /* its pair refused by a test (stray, constants jumped): on purpose */
-            for (uint32_t q = 0; q < prev->ncmds; q++) {
+            want = lod_hash(tc[k], c->vu.info[0], c->vu.info[1], c->draw.tex[0].data);
+            while (lo < hi) {
+                uint32_t mid = (lo + hi) / 2;
+                if (keys[mid].key < want)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+            for (uint32_t ki = lo; ki < nkeys && keys[ki].key == want; ki++) {
+                uint32_t q = keys[ki].q;
                 const command *pc = &prev->cmds[q];
                 const float *a, *b;
                 float d = 0.0f;
