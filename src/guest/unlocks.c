@@ -91,8 +91,11 @@ void sub_00092200(void)
  * Cheats: Unlock levels (unlock_levels).
  *
  * The level select (the start script's IsLevelAvailable) opens levels two
- * ways. In versus, the first five always, the rest if a joined player has
- * RegisteredPlayerList.HaveBeatLevelDecal for it: answered yes like the
+ * ways. In versus, the first five always; the next two if a joined player
+ * has RegisteredPlayerList.HaveBeatLevelDecal for it, the King's fortress
+ * HaveHighStuntsOnAllLevelsDecal, the castle HaveHighAttacksOnAllLevelsDecal
+ * (as the compiled script asks: the source text kept in the level file is
+ * older and shows HaveBeatLevelDecal for all four). Answered yes like the
  * characters above. In the story, by the slot's count of levels completed
  * (1: five levels, 5: six, 7: the King's, 8: the castle), which
  * UpdateLevelsCompleted reads through GetStoryLevelsCompletedCount. The
@@ -107,12 +110,13 @@ void sub_00092200(void)
 
 static bool level_count_next;   /* the next count read is the level select's */
 
-/* BaseScript.LogString's thunk (its arguments' block at [esp+12], the
- * string object first: length, then the characters from +6) */
+/* BaseScript.LogString's thunk (its arguments' block at [esp+12]; its
+ * first entry points at the string's slot, which holds the string object:
+ * its length, then the characters from +6) */
 void sub_001AD2C0_enter(void)
 {
     static const char marker[] = "Updating story levels completed count";
-    uint32_t args = MEM32(g_esp + 12u), str = args ? MEM32(args) : 0;
+    uint32_t args = MEM32(g_esp + 12u), slot = args ? MEM32(args) : 0, str = slot ? MEM32(slot) : 0;
     uint32_t i;
 
     if (!str || MEM32(str) != sizeof marker - 1)
@@ -142,6 +146,26 @@ void sub_00091BD0(void)
 {
     uint32_t answer = MEM32(g_esp + 4u);
     sub_00091BD0_gen();
+    if (mdr_settings_get()->unlock_levels && answer)
+        MEM8(answer) = 1;
+}
+
+/* RegisteredPlayerList.HaveHighStuntsOnAllLevelsDecal (versus: the King's fortress) */
+extern void sub_00092460_gen(void);
+void sub_00092460(void)
+{
+    uint32_t answer = MEM32(g_esp + 4u);
+    sub_00092460_gen();
+    if (mdr_settings_get()->unlock_levels && answer)
+        MEM8(answer) = 1;
+}
+
+/* RegisteredPlayerList.HaveHighAttacksOnAllLevelsDecal (versus: the castle) */
+extern void sub_00092330_gen(void);
+void sub_00092330(void)
+{
+    uint32_t answer = MEM32(g_esp + 4u);
+    sub_00092330_gen();
     if (mdr_settings_get()->unlock_levels && answer)
         MEM8(answer) = 1;
 }
