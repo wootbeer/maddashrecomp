@@ -5800,6 +5800,56 @@ static bool corners_of(const frame_data *f, const command *c, float out[8])
     return true;
 }
 
+/* near_of's inputs for one draw, read once: a big group's shortlist
+ * compares every draw with every other (211 x 209 embers by the King's
+ * lava: 44,000 near_of a frame, most of pairing's 17-19 ms there). */
+typedef struct {
+    float fvf[7];       /* fixed-function: its wvp's last row, its world's translation */
+    float anchor[4];    /* program: its anchors' x, y */
+    float corners[8];
+    bool is_fvf, is_vsh, anchored, has_corners;
+} near_pos;
+
+static void near_pos_of(const frame_data *f, const command *c, near_pos *p)
+{
+    p->is_fvf = c->fvf >= 0;
+    p->is_vsh = c->vsh != 0;
+    p->anchored = c->anchored;
+    if (p->is_fvf) {
+        const mdr_fvf_uniforms *u = &f->fvf_us[c->fvf];
+        for (int i = 0; i < 4; i++)
+            p->fvf[i] = u->wvp[12 + i];
+        for (int i = 0; i < 3; i++)
+            p->fvf[4 + i] = u->world[12 + i];
+    }
+    p->anchor[0] = c->anchor[0];
+    p->anchor[1] = c->anchor[1];
+    p->anchor[2] = c->anchor[4];
+    p->anchor[3] = c->anchor[5];
+    p->has_corners = corners_of(f, c, p->corners);
+}
+
+/* near_of(pf, pc, cf, c) from both draws' near_pos (a: the frame before's). */
+static float near_fast(const near_pos *a, const near_pos *b)
+{
+    float d = 0.0f;
+    bool same = a->has_corners && b->has_corners && memcmp(a->corners, b->corners, sizeof a->corners) == 0;
+    if (b->is_fvf && a->is_fvf) {
+        for (int i = 0; i < 7; i++)
+            d += SDL_fabsf(b->fvf[i] - a->fvf[i]);
+    } else if (b->is_vsh && b->anchored && a->anchored) {
+        for (int i = 0; i < 4; i++)
+            d += SDL_fabsf(b->anchor[i] - a->anchor[i]);
+    } else if (a->has_corners && b->has_corners) {
+        for (int i = 0; i < 8; i++)
+            if (a->corners[i] == a->corners[i] && b->corners[i] == b->corners[i])
+                d += SDL_fabsf(a->corners[i] - b->corners[i]);
+    }
+    if (same)
+        d *= 1e-3f;
+    return d == d ? d : 3.4e38f;
+}
+
 /* The constants' floats a program reads (its consts_read bits), in order:
  * draw_distance summed over all 768 testing each bit, for every pair of a
  * group of alike draws (most of pairing's time on the RP6). Programs are
@@ -6508,13 +6558,19 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 enum { NEAR_K = 6 };
                 static uint16_t near_a[GROUP_MAX][NEAR_K];
                 static uint8_t near_n[GROUP_MAX];
+                static near_pos npa[GROUP_MAX], npb[GROUP_MAX];
+                if (big) {
+                    for (uint32_t a = 0; a < na; a++)
+                        near_pos_of(prev, &prev->cmds[pk[i + a].cmd], &npa[a]);
+                    for (uint32_t b = 0; b < n; b++)
+                        near_pos_of(cur, &cur->cmds[ck[j + b].cmd], &npb[b]);
+                }
                 if (big)
                     for (uint32_t b = 0; b < n; b++) {
                         float nd[NEAR_K];
-                        const command *cb = &cur->cmds[ck[j + b].cmd];
                         near_n[b] = 0;
                         for (uint32_t a = 0; a < na; a++) {
-                            float d = near_of(prev, &prev->cmds[pk[i + a].cmd], cur, cb);
+                            float d = near_fast(&npa[a], &npb[b]);
                             int m = near_n[b];
                             if (m == NEAR_K && d >= nd[m - 1])
                                 continue;
