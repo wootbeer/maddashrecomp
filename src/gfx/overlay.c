@@ -77,8 +77,8 @@ static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_
 static const int picture_items[] = { ITEM_PIC_LOOK, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT,
                                      ITEM_PIC_RESET, ITEM_BACK };
 static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
-/* Orta's ITEM_BOX (Pandora's Box unlocks) and ITEM_LOGOS (skip the boot
- * logos) are out of the list until Mad Dash has hooks of its own for them;
+/* Orta's ITEM_BOX (Pandora's Box unlocks) is out of the list (Mad Dash's
+ * unlocks are on the Cheats page);
  * ITEM_RUMBLE too: Mad Dash never sets a controller's motors (no
  * XInputSetState call; XbSymbolDatabase finds XInputOpen, GetState and
  * Close in its XBE, not SetState). ITEM_MOVIES (framing a movie marked by
@@ -86,7 +86,7 @@ static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
  * movies are not marked) and ITEM_SHADOWS (shadow maps at the game's size;
  * Mad Dash's shadows are stencil volumes) do nothing here: out of the
  * display lists. */
-static const int gameplay_items[] = { ITEM_LAUNCHER, ITEM_BACK };
+static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_BACK };
 /* Cheats: changes to what the game allows, none of them saved into the
  * game's own save (src/guest/unlocks.c). */
 static const int cheats_items[] = { ITEM_CHARS, ITEM_LEVELS, ITEM_BACK };
@@ -1120,7 +1120,7 @@ static const char *help_of(int item)
     case ITEM_BOX:    return "All open: every extra unlocked.";
     case ITEM_CHARS:  return "All 15 in versus. Save kept.";
     case ITEM_LEVELS: return "Every level to choose. Save kept.";
-    case ITEM_LOGOS:  return "A press skips the boot logos.";
+    case ITEM_LOGOS:  return "Skips the Eidos and Crystal Dynamics logos at boot.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
     case ITEM_VSYNC:  return "Fast/Off: more fps. Off tears.";
     case ITEM_SHADOWS: return "Low: lighter on the GPU.";

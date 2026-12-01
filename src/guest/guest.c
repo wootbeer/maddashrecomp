@@ -49,6 +49,8 @@ static void record_open(const char *xbox_path)
     Uint32 h = path_hash(xbox_path);
     int i;
 
+    mdr_guest_note_movie(xbox_path);
+
     for (i = 0; i < open_count; i++)
         if (open_hashes[i] == h)
             return;

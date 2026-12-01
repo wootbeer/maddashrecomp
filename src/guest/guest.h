@@ -52,6 +52,10 @@ bool mdr_relaunch_load(const char *file);
 
 /* Write every game file the title opens, once each, to list_path. */
 void mdr_guest_log_opened_files(const char *list_path);
+/* Skip logos (src/guest/logos.c): a file the game opens, and whether the
+ * Eidos or Crystal Dynamics logo movie is playing. */
+void mdr_guest_note_movie(const char *xbox_path);
+bool mdr_guest_logos_playing(void);
 
 /* The game's movie setup opens a movie (src/hle/dsound_hle.c sees it):
  * its .sfd name, a guest address. d3d_hle.c reads the picture's size. */

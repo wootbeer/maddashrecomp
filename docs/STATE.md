@@ -96,7 +96,8 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    is squeezed as any 2D. Text the scripts place by a fixed position
    (0x85570, not 0x85590's projection) is squeezed too: the level
    select's description, best time, RANDOM (MDR_TEXT_LOG=1 lists all). Interpolation: menus not blended at all (race flag
-   per frame), race 2D never paired. HUD Edges moves the
+   per frame), race 2D never paired. Skip logos (src/guest/logos.c): A
+   pressed while the boot movie list (0xA49F0) plays Eidos/CD_Logo. HUD Edges moves the
    top-left group only, in races (progress line, a 512 x 8 texture).
    Water and shadow volumes (rebuilt each frame) blend by constants: the
    pre-pass runs them twice (vout_alt). Scissors: the NV2A window clip.

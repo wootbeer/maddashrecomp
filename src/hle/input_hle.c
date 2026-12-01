@@ -217,6 +217,25 @@ static void apply_script(pad_state *s)
     }
 }
 
+/* Skip logos: while the Eidos and Crystal Dynamics logos play
+ * (src/guest/logos.c), the first controller presses A for 4 frames in
+ * every 8, the press that skips a logo on the console (the game looks for
+ * a new press). Up to 20 s at most. */
+static void skip_logos(pad_state *s)
+{
+    static uint64_t since;
+    uint64_t now = mdr_gfx_frame_count();
+
+    if (!mdr_settings_get()->skip_logos || !mdr_guest_logos_playing()) {
+        since = 0;
+        return;
+    }
+    if (!since)
+        since = now;
+    if (now - since < 20 * 60 && (now / 4) % 2 == 0)
+        s->analog[AB_A] = 255;
+}
+
 static int16_t axis_from_keys(const bool *k, SDL_Scancode neg, SDL_Scancode pos)
 {
     return (int16_t)((k[pos] ? 32767 : 0) - (k[neg] ? 32767 : 0));
@@ -301,6 +320,7 @@ static void read_port(int port, pad_state *s)
         mdr_touch_add(&s->buttons, s->analog, s->thumb);
 #endif
         apply_script(s);
+        skip_logos(s);
     }
     {   /* The options overlay keeps the game's input while it is open. */
         bool any = s->buttons != 0;
