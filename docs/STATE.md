@@ -80,7 +80,13 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    pipelines are made (fs_wait) keep the last complete one, up to 100 ms
    (frame_alt, no MSAA). pair_constants (water, shadow volumes by
    constants) off behind MDR_PAIR_CONSTS=1: it found nothing and cost most
-   of the pairing at the huts. Pacing behind readiness on (MDR_PACE=0).
+   of the pairing at the huts; pair_twins instead gives an unpartnered
+   program draw a partnered one's exact constants (terrain coming into
+   view: the King's seams). Alike groups pair up to 1024 (terrain ~485
+   pieces), shortlisted by a raw-corner index; 144 fps by the King's lava
+   at 6x (pairing up to 13 ms, the shortlist's particle scans 5 ms of it).
+   Pacing behind readiness on (MDR_PACE=0). Cheats page (src/guest/
+   unlocks.c): characters and levels, natives answered yes, save only read.
    Widescreen: cameras widened at construction, 2D squeezed back
    (menus wide, as the owner prefers; 4:3 menus were tried, a904f4a).
    Menu text placed through the camera (queued immediate-mode quads, End ->
