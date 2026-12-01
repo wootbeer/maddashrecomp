@@ -5829,6 +5829,17 @@ static void near_pos_of(const frame_data *f, const command *c, near_pos *p)
     p->has_corners = corners_of(f, c, p->corners);
 }
 
+/* A big group's frame-before draws by their raw corners' hash. */
+typedef struct { uint64_t h; uint16_t a; } corner_key;
+
+static int corner_key_cmp(const void *x, const void *y)
+{
+    const corner_key *p = x, *q = y;
+    if (p->h != q->h)
+        return p->h < q->h ? -1 : 1;
+    return p->a < q->a ? -1 : p->a > q->a;
+}
+
 /* near_of(pf, pc, cf, c) from both draws' near_pos (a: the frame before's). */
 static float near_fast(const near_pos *a, const near_pos *b)
 {
@@ -6100,7 +6111,11 @@ typedef struct pair_cand {
 static int cmp_cand(const void *x, const void *y)
 {
     const pair_cand *a = x, *b = y;
-    return a->d < b->d ? -1 : a->d > b->d;
+    if (a->d != b->d)
+        return a->d < b->d ? -1 : 1;
+    if (a->a != b->a)               /* ties: the frame before's order, then this one's */
+        return a->a < b->a ? -1 : 1;
+    return a->b < b->b ? -1 : a->b > b->b;
 }
 
 /* Pair cur's draws with prev's (prev may be NULL: nothing pairs). */
@@ -6569,10 +6584,47 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     for (uint32_t b = 0; b < n; b++)
                         near_pos_of(cur, &cur->cmds[ck[j + b].cmd], &npb[b]);
                 }
+                /* The frame before's draws by their raw corners: a draw
+                 * whose corners only a few share (a terrain piece: itself)
+                 * shortlists those without scanning the group -- the scan
+                 * was 235,000 near_fast a frame for the King's terrain,
+                 * 7-8 ms. Many alike corners (a pack of one model) or none
+                 * (particles, a new place each frame): the scan. */
+                static corner_key bycorner[GROUP_MAX];
+                uint32_t nbc = 0;
+                if (big) {
+                    for (uint32_t a = 0; a < na; a++)
+                        if (npa[a].has_corners) {
+                            bycorner[nbc].h = hash_bytes((const uint8_t *)npa[a].corners, sizeof npa[a].corners);
+                            bycorner[nbc].a = (uint16_t)a;
+                            nbc++;
+                        }
+                    qsort(bycorner, nbc, sizeof *bycorner, corner_key_cmp);
+                }
                 if (big)
                     for (uint32_t b = 0; b < n; b++) {
                         float nd[NEAR_K];
                         near_n[b] = 0;
+                        if (npb[b].has_corners && nbc) {
+                            uint64_t h = hash_bytes((const uint8_t *)npb[b].corners, sizeof npb[b].corners);
+                            uint32_t lo = 0, hi = nbc, cnt = 0;
+                            while (lo < hi) {
+                                uint32_t mid = (lo + hi) / 2;
+                                if (bycorner[mid].h < h)
+                                    lo = mid + 1;
+                                else
+                                    hi = mid;
+                            }
+                            for (uint32_t x = lo; x < nbc && bycorner[x].h == h && cnt <= NEAR_K; x++)
+                                if (memcmp(npa[bycorner[x].a].corners, npb[b].corners, sizeof npb[b].corners) == 0)
+                                    cnt++;
+                            if (cnt >= 1 && cnt <= NEAR_K) {
+                                for (uint32_t x = lo; x < nbc && bycorner[x].h == h; x++)
+                                    if (memcmp(npa[bycorner[x].a].corners, npb[b].corners, sizeof npb[b].corners) == 0)
+                                        near_a[b][near_n[b]++] = bycorner[x].a;
+                                continue;
+                            }
+                        }
                         for (uint32_t a = 0; a < na; a++) {
                             float d = near_fast(&npa[a], &npb[b]);
                             int m = near_n[b];
@@ -6593,14 +6645,24 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     }
                 Uint64 tn1 = SDL_GetTicksNS();
                 mf_near_ns += tn1 - tn0;
-                for (uint32_t a = 0; a < na; a++)
-                    for (uint32_t b = 0; b < n; b++) {
+                /* Big: each draw's shortlist (a loop over every pair to
+                 * find them was 235,000 x 6 tests for the King's terrain). */
+                uint32_t npairs = big ? 0 : na * n;
+                if (big)
+                    for (uint32_t b = 0; b < n; b++)
+                        npairs += near_n[b];
+                for (uint32_t pi = 0, bq = 0, qq = 0; pi < npairs; pi++) {
+                        uint32_t a, b;
                         if (big) {
-                            bool keep = false;
-                            for (int q = 0; q < near_n[b] && !keep; q++)
-                                keep = near_a[b][q] == a;
-                            if (!keep)
-                                continue;
+                            while (qq >= near_n[bq]) {
+                                bq++;
+                                qq = 0;
+                            }
+                            b = bq;
+                            a = near_a[bq][qq++];
+                        } else {
+                            a = pi / n;
+                            b = pi % n;
                         }
                         cand[nc2].d = draw_distance(prev, &prev->cmds[pk[i + a].cmd], cur, &cur->cmds[ck[j + b].cmd]);
                         /* Ties keep the draw order: a mesh drawn twice in one
