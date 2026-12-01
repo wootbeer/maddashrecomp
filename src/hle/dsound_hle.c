@@ -23,9 +23,11 @@
  * Objects handed to the game are small blocks of guest memory holding a tag
  * and our ids; the game treats them as opaque interface pointers.
  *
- * Not implemented yet, accepted and recorded: the DSP image's own effects
- * (its I3DL2 reverb is ours, in src/audio/reverb.c), I3DL2 source HF
- * levels, obstruction and occlusion, 3D streams.
+ * The DSP effects image (the XDK's dsstdfx.bin) is accepted, not run: its
+ * I3DL2 reverb is ours (src/audio/reverb.c), driven by SetI3DL2Listener
+ * and each voice's I3DL2 room level, which is all Mad Dash sets (its
+ * SetI3DL2Source calls give 0 for the HF levels, rolloff, obstruction and
+ * occlusion). Not implemented: those four if a title sets them, 3D streams.
  *
  * MDR_DSOUND_TRACE=1 logs every call; MDR_HRTF=n sets the HRTF filters'
  * scale (below).
@@ -279,7 +281,8 @@ void sub_0028382B(void)
 {
     uint32_t pp = ARG(4);
 
-    note_once("DSP effects image (reverb)");
+    if (!fx_desc)
+        SDL_Log("dsound: DSP effects image loaded (not run: its I3DL2 reverb is the mixer's, set by SetI3DL2Listener)");
     TRACE("DownloadEffectsImage %u bytes at 0x%08x, image loc 0x%08x", ARG(2), ARG(1), ARG(3));
     if (!fx_desc) {
         fx_desc = guest_alloc(8 + FX_COUNT * 32);
@@ -513,6 +516,13 @@ void sub_0028388A(void)
             .reverb_delay = fval(MEM32(p + 32)), .diffusion = fval(MEM32(p + 36)),
             .density = fval(MEM32(p + 40)), .hf_reference = fval(MEM32(p + 44)),
         };
+        static mdr_i3dl2 last;
+        if (memcmp(&env, &last, sizeof env) != 0)   /* rare: once per environment */
+            SDL_Log("dsound: reverb room %d hf %d decay %.2f s hf ratio %.2f reflections %d "
+                    "delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f",
+                    env.room, env.room_hf, env.decay_time, env.decay_hf_ratio, env.reflections,
+                    env.reflections_delay, env.reverb, env.reverb_delay, env.diffusion, env.density);
+        last = env;
         mdr_mixer_set_i3dl2(&env);
     }
     if (p)

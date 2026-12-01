@@ -140,6 +140,16 @@ default.xbe's (the only one recognised).
 - The game: one ADPCM buffer per sound (DSBUFFERDESC built at 0x00153B87),
   music streams (DirectSoundCreateStream at 0x001512BC, 3 packets), the DSP
   image `soundBins\dsstdfx.bin`, two I3DL2 listener presets.
+- Reverb: a table of 25 I3DL2 listener presets at 0x00301E40 (48 bytes
+  each, the XDK's standard environments; index 0 off), the current index
+  at 0x00336284. 0x00153840 sets an environment by index, 0x001537F0 the
+  reflections and reverb levels from two slider tables (0x0031A800,
+  0x0031AC08, by value / 128); both put those two levels into the preset
+  before SetI3DL2Listener. Boot: environment 24 (room -1000, HF -4000,
+  decay 1.49 s), reflections -874, reverb -44. Each sound's reverb send
+  is SetI3DL2Source's lRoom from a dB table around 0x0031B010 (0x00153780
+  buffers, 0x00151010 streams); every other I3DL2 source field is 0. The
+  menus' sounds get -10000 (dry).
 - Bink's audio (0x00259CD0-0x0025A680) makes a 0-byte buffer, gives it its
   own memory with SetBufferData and fills it with Lock/Unlock.
 
