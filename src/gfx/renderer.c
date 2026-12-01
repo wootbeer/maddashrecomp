@@ -5967,6 +5967,7 @@ static float draw_distance(const frame_data *pf, const command *pc, const frame_
 /* Pairing's own time by part, for the slow-pairing log: the stray tests
  * (those over vertices that changed apart), the keys. */
 static Uint64 mf_stray_ns, mf_keys_ns;
+static Uint64 mf_near_ns, mf_cand_ns, mf_sort_ns, mf_tests_ns;   /* parts of a pass (the slow-pairing log) */
 static uint32_t mf_stray_full, mf_stray_verts;
 
 static float stray_n_(const uint8_t *cur, const uint8_t *prev, uint32_t stride, uint32_t nv, uint32_t ncur,
@@ -6438,6 +6439,7 @@ static void match_frames(frame_data *prev, frame_data *cur)
     /* Groups of alike 3D draws whose size changed from the frame before
      * (the log, below): how many, and the first few as before -> now x nv. */
     uint32_t resized = 0;
+    Uint64 tt_open = 0;     /* the slow-pairing log: this group's per-pair tests began */
     float cam_step = -1.0f, cam_avg = -1.0f;    /* the picture's move, and the eight before (log) */
     static float moves[512];                     /* on-screen moves of paired draws (log) */
     uint32_t n_moves = 0;
@@ -6536,6 +6538,7 @@ static void match_frames(frame_data *prev, frame_data *cur)
              * one; otherwise nearest first, as many as pair (a pack whose
              * size changed: the rest of it stays blended, the new ones
              * show the newer frame). */
+            Uint64 tsort0 = 0;
             for (uint32_t b = 0; b < n; b++)
                 forced[b] = true;           /* until paired */
             if (n == 1 && na == 1) {
@@ -6559,6 +6562,7 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 static uint16_t near_a[GROUP_MAX][NEAR_K];
                 static uint8_t near_n[GROUP_MAX];
                 static near_pos npa[GROUP_MAX], npb[GROUP_MAX];
+                Uint64 tn0 = SDL_GetTicksNS();
                 if (big) {
                     for (uint32_t a = 0; a < na; a++)
                         near_pos_of(prev, &prev->cmds[pk[i + a].cmd], &npa[a]);
@@ -6587,6 +6591,8 @@ static void match_frames(frame_data *prev, frame_data *cur)
                             near_a[b][m] = (uint16_t)a;
                         }
                     }
+                Uint64 tn1 = SDL_GetTicksNS();
+                mf_near_ns += tn1 - tn0;
                 for (uint32_t a = 0; a < na; a++)
                     for (uint32_t b = 0; b < n; b++) {
                         if (big) {
@@ -6619,6 +6625,9 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     } else if (cand[k].d < second[cand[k].b]) {
                         second[cand[k].b] = cand[k].d;
                     }
+                Uint64 tn2 = SDL_GetTicksNS();
+                mf_cand_ns += tn2 - tn1;
+                tsort0 = tn2;
                 qsort(cand, nc2, sizeof *cand, cmp_cand);
                 for (uint32_t k = 0; k < nc2; k++)
                     if (!used_a[cand[k].a] && !used_b[cand[k].b]) {
@@ -6652,6 +6661,10 @@ static void match_frames(frame_data *prev, frame_data *cur)
                         }
                     }
             }
+            Uint64 tt0 = SDL_GetTicksNS();
+            tt_open = tt0;
+            if (tsort0)
+                mf_sort_ns += tt0 - tsort0;
             for (uint32_t k = 0; k < n; k++) {
                 const command *pc;
                 command *c = &cur->cmds[ck[j + k].cmd];
@@ -6989,6 +7002,10 @@ static void match_frames(frame_data *prev, frame_data *cur)
                     memcpy(u->prev_rz, pu->rz, sizeof u->prev_rz);
                 }
             }
+        }
+        if (tt_open) {
+            mf_tests_ns += SDL_GetTicksNS() - tt_open;
+            tt_open = 0;
         }
         i = i2;
         j = j2;
@@ -8006,6 +8023,7 @@ static void run_match(frame_data *prev, frame_data *cur)
     programs_switched = viewport_changed = false;
     dd_calls = 0;
     mf_stray_ns = mf_keys_ns = 0;
+    mf_near_ns = mf_cand_ns = mf_sort_ns = mf_tests_ns = 0;
     mf_stray_full = mf_stray_verts = 0;
     match_frames(prev, cur);
     dm = SDL_GetTicksNS() - m0;
@@ -8019,9 +8037,11 @@ static void run_match(frame_data *prev, frame_data *cur)
         for (uint32_t k = 0; k < cur->ncmds; k++)
             nd += cur->cmds[k].kind == CMD_DRAW;
         SDL_Log("interp: frame %llu: pairing took %.1f ms (%u draws, %u distances): passes %.1f (stray tests %.1f, "
-                "%u over changed vertices, %u of them; keys %.1f), across models %.1f, "
+                "%u over changed vertices, %u of them; keys %.1f; groups: shortlist %.1f, distances %.1f, sort %.1f, "
+                "pair tests %.1f), across models %.1f, "
                 "wrong pairs %.1f, picture %.1f, logs and last checks %.1f", (unsigned long long)cur->frame, dm / 1e6, nd, dd_calls,
                 mf_ns[0] / 1e6, mf_stray_ns / 1e6, mf_stray_full, mf_stray_verts, mf_keys_ns / 1e6,
+                mf_near_ns / 1e6, mf_cand_ns / 1e6, mf_sort_ns / 1e6, mf_tests_ns / 1e6,
                 mf_ns[1] / 1e6, mf_ns[2] / 1e6, mf_ns[3] / 1e6, mf_ns[4] / 1e6);
     }
 }
