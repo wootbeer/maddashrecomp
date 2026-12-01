@@ -149,7 +149,9 @@ default.xbe's (the only one recognised).
   decay 1.49 s), reflections -874, reverb -44. Each sound's reverb send
   is SetI3DL2Source's lRoom from a dB table around 0x0031B010 (0x00153780
   buffers, 0x00151010 streams); every other I3DL2 source field is 0. The
-  menus' sounds get -10000 (dry).
+  menus' sounds get -10000 (dry). Tiki Village (Windows log): the Cave
+  preset (decay 2.91 s, HF ratio 1.30) with the same levels; race sounds
+  send at -447 to -1401 (most -1054), many still -10000.
 - Bink's audio (0x00259CD0-0x0025A680) makes a 0-byte buffer, gives it its
   own memory with SetBufferData and fills it with Lock/Unlock.
 

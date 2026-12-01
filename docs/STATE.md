@@ -112,7 +112,7 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    built only with the game code (also so in Orta Recomp).
 8. Reverb: ours (src/audio/reverb.c, Orta's), fed by the game's I3DL2
    environment and per-sound sends (docs/maddash-facts.md); each change is
-   logged. Tune by ear against the console from race logs. Running
+   logged; Tiki Village's Cave environment heard fine by the owner. Running
    dsstdfx.bin's own effects is allowed by the owner (a targeted port, not
    emulator-style APU emulation) but not needed for now.
 9. Rename leftovers: comments that tell Orta's history were kept where they
