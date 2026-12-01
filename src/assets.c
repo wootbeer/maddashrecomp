@@ -22,6 +22,17 @@ static void join(char *out, size_t len, const char *dir, const char *name)
     snprintf(out, len, "%s%s%s", dir, sep ? "" : "/", name);
 }
 
+/* name in dir in any case, as start_guest (main.c) and the kernel layer
+ * find it: a disc copy may say DEFAULT.XBE, and case matters off Windows. */
+static void join_any_case(char *out, size_t len, const char *dir, const char *name)
+{
+    int n = 0;
+    char **found = SDL_GlobDirectory(dir, name, SDL_GLOB_CASEINSENSITIVE, &n);
+
+    join(out, len, dir, found && n > 0 ? found[0] : name);
+    SDL_free(found);
+}
+
 /* Mad Dash reads its data from D:\media (media\game.erg first, then
  * media\gogames\gac\...): a game folder must hold that folder beside
  * default.xbe. */
@@ -46,7 +57,7 @@ bool mdr_assets_check_dir(const char *dir, mdr_game_check *check, char *err, siz
     memset(check, 0, sizeof *check);
     check->verdict = MDR_XBE_INVALID;
 
-    join(path, sizeof path, dir, "default.xbe");
+    join_any_case(path, sizeof path, dir, "default.xbe");
     data = SDL_LoadFile(path, &size);
     if (!data) {
         snprintf(err, err_len, "No default.xbe in %s", dir);

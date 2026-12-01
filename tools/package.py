@@ -31,6 +31,29 @@ def run(*cmd):
         sys.exit(f"error: {cmd[0]} failed")
 
 
+GLIBC_MAX = (2, 35)                     # Ubuntu 22.04, as BUILDING.md says
+
+
+def check_glibc(binary):
+    """Print the newest glibc the binary needs; warn past GLIBC_MAX (a build
+    on a newer system, say Ubuntu 24.04, needs 2.38 and will not start on
+    older ones)."""
+    try:
+        out = subprocess.run(["objdump", "-T", binary], capture_output=True, text=True).stdout
+    except OSError:
+        print("WARNING: objdump not found; the glibc the binary needs is not checked")
+        return
+    found = {tuple(int(x) for x in v.split(".")) for v in re.findall(r"GLIBC_([0-9]+(?:\.[0-9]+)+)", out)}
+    if not found:
+        print("WARNING: no GLIBC versions found in the binary")
+        return
+    need = max(found)
+    print("needs glibc " + ".".join(map(str, need)))
+    if need > GLIBC_MAX:
+        print(f"WARNING: newer than glibc {'.'.join(map(str, GLIBC_MAX))}: this build will not start "
+              "on older systems; build releases on Ubuntu 22.04 (BUILDING.md)")
+
+
 def main():
     if not os.path.exists(os.path.join(ROOT, "gen", "recomp_dispatch.c")):
         sys.exit("error: no generated code; run tools/recomp.py on your default.xbe first")
@@ -51,6 +74,7 @@ def main():
         shutil.copyfile(files[0][0], stripped)
         run("strip", "--strip-debug", stripped)
         os.chmod(stripped, 0o755)
+        check_glibc(stripped)
         files = [(stripped, exe)]
     files += [(os.path.join(ROOT, n), n) for n in ("README.md", "CHANGELOG.md", "COPYING")]
     files += [(os.path.join(ROOT, "licenses", n), f"licenses/{n}")
