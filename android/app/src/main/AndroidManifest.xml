@@ -43,8 +43,8 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Starts the game again on the other program on the disc (Pandora's Box's PANZER
-             DRAGOON, and back), in a process of its own: the game runs once per process. -->
+        <!-- Starts the game again when it cannot reboot in place (src/guest/relaunch.c), in a
+             process of its own: the game runs once per process. -->
         <activity
             android:name=".RelaunchActivity"
             android:process=":relaunch"

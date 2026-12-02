@@ -59,11 +59,12 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
 
 ## Next
 
-2. Races play on Windows (Tiki Village): in-place level loads, sound
-   effects (3D voices on the crosstalk mixbins), characters (no more
-   tethers), 60 fps. Open there: music cut-outs (recheck now that the
-   shaders run on the GPU; `MDR_DSOUND_TRACE=1` logs Process), the menus'
-   ambience against the music.
+1. The owner plays the rest of the game (other levels, Adventure's story
+   and challenges, split-screen, the attract demo, saves) and sends logs.
+2. Races play on Windows (Tiki Village, the King's level): in-place level
+   loads, sound effects (3D voices on the crosstalk mixbins), characters,
+   music (no cut-outs heard in December; the race stream fed steadily under
+   `MDR_DSOUND_TRACE=1`). Open: the menus' ambience against the music.
 3. A boot hung once on Windows (frame 2, `interp 1`, 6x): the main thread
    polls a file request with Sleep(0) (0x0018C620 loop: request +4 <
    wanted; pump 0x0017B290), the stream worker (0x00180D10) waits on its
@@ -71,51 +72,22 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    via 0x000AD2EB), so the request's completion was never seen. Not seen
    in 8 cloud boots. Suspect: RECOMP_ASYNC_IO's STATUS_PENDING against
    XAPI's OVERLAPPED handling. Instrument if it repeats.
-4. Frame interpolation: blends 3D in races only (menus and all 2D shown
-   as drawn). Fixed: a frame taken from ready was not held while the main
-   loop waited for pairing, and the game thread recorded over it (crashes
-   in pair_constants/match_frames, flicker at Tiki Village's huts;
-   held_taken, pool 10). Per-vertex guard (blendable: finite, same side,
-   w within 4x, under half a screen). Pictures with draws left out while
-   pipelines are made (fs_wait) keep the last complete one, up to 100 ms
-   (frame_alt, no MSAA). pair_constants (water, shadow volumes by
-   constants) off behind MDR_PAIR_CONSTS=1: it found nothing and cost most
-   of the pairing at the huts; pair_twins instead gives an unpartnered
-   program draw a partnered one's exact constants (terrain coming into
-   view: the King's seams). Alike groups pair up to 1024 (terrain ~485
-   pieces), shortlisted by a raw-corner index; 144 fps by the King's lava
-   at 6x (pairing up to 13 ms, the shortlist's particle scans 5 ms of it).
-   Pacing behind readiness on (MDR_PACE=0). Cheats page (src/guest/
-   unlocks.c): characters and levels, natives answered yes, save only read.
-   Widescreen: cameras widened at construction, 2D squeezed back
-   (menus wide, as the owner prefers; 4:3 menus were tried, a904f4a).
-   Menu text placed through the camera (queued immediate-mode quads, End ->
-   0x1ED0F5 from 0x121F7C) is narrowed about its anchor: rows_anchor for
-   multi-line draws, line_anchor (shared left/right edges across the
-   frame) for single lines; text on a fixed 2D box (on_box, the save popup)
-   is squeezed as any 2D. Text the scripts place by a fixed position
-   (0x85570, not 0x85590's projection) is squeezed too: the level
-   select's description, best time, RANDOM (MDR_TEXT_LOG=1 lists all). Interpolation: menus not blended at all (race flag
-   per frame), race 2D never paired. Skip logos (src/guest/logos.c): A
-   pressed while the boot movie list (0xA49F0) plays Eidos/CD_Logo. HUD Edges moves the
-   top-left group only, in races (progress line, a 512 x 8 texture).
-   Water and shadow volumes (rebuilt each frame) blend by constants: the
-   pre-pass runs them twice (vout_alt). Scissors: the NV2A window clip.
-5. Boot further (the cloud has a front-end subset of `media/`, uploaded by
-   the owner; music `.str` files are not on the owner's listing), keep
-   collecting `[ICALL] Failed`
-   lines into `tools/mdr_seeds.json` (`"observed": true`). The 64 MB heap
-   request at boot (docs/maddash-facts.md).
+4. Done and confirmed on Windows (detail in `docs/archive/state-dec-2026.md`):
+   frame interpolation (races only; 144 fps by the King's lava at 6x; no
+   terrain seams), widescreen (cameras widened, 2D and menu text squeezed
+   back), HUD Edges, the Cheats page (`src/guest/unlocks.c`), Skip logos
+   (`src/guest/logos.c`), the reverb, the launcher-only build.
+5. Keep collecting `[ICALL] Failed` lines from logs into
+   `tools/mdr_seeds.json` (`"observed": true`; none in the last race log).
+   The 64 MB heap request at boot (docs/maddash-facts.md).
 6. Mad Dash's data files: what the disc holds (for the folder check in
-   `src/assets.c`), save format, its own widescreen if any.
-7. Reverb: ours (src/audio/reverb.c, Orta's), fed by the game's I3DL2
-   environment and per-sound sends (docs/maddash-facts.md); each change is
-   logged; Tiki Village's Cave environment heard fine by the owner. Running
-   dsstdfx.bin's own effects is allowed by the owner (a targeted port, not
-   emulator-style APU emulation) but not needed for now.
-8. Rename leftovers: comments that tell Orta's history were kept where they
-   explain why code is as it is; `tools/xbe_match.py` still describes Orta
-   vs JSRF; the Android project (`android/`) is renamed but untested.
+   `src/assets.c`), save format.
+7. Reverb: tune by ear if the owner hears something off (each environment
+   change is logged). Running dsstdfx.bin's own effects is allowed by the
+   owner (a targeted port, not emulator-style APU emulation) but not
+   needed for now.
+8. Android (`android/`): renamed from Orta Recomp's, never built or run
+   for Mad Dash; the touch controls still carry Orta's labels.
 
 ## Testing
 

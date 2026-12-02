@@ -320,7 +320,7 @@ def false_splits(disasm_dir, xbe, candidates):
 # ── Names carried over from JSRF ────────────────────────────────────────
 
 def apply_names(names_json, functions_json):
-    """Rename sub_XXXXXXXX entries tools/xbe_match.py found a JSRF name for.
+    """Rename sub_XXXXXXXX entries tools/xbe_match.py found a name for (another port's, or a decomp listing's).
 
     Every name keeps its address as a suffix: unique, never collides with a
     host C library symbol, and still greppable by address.

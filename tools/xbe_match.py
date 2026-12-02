@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Find the functions Mad Dash Racing shares with Jet Set Radio Future.
+Find the functions Mad Dash Racing shares with another Xbox title.
 
-    python tools/xbe_match.py ORTA/default.xbe JSRF/default.xbe \\
-        --col ../jsrf-port [--jsrf-listing ../JSRF-Decompilation]
+    python tools/xbe_match.py MADDASH/default.xbe OTHER/default.xbe \\
+        [--port ../ortarecomp] [--listing ../JSRF-Decompilation]
 
-Both games are Smilebit titles of the same period, so they likely share XDK
-libraries (D3D, DSOUND, XAPI...), CRI middleware and maybe engine code. Every
-function both contain is work the JSRF port already did: its name, its
-override in its src/guest (re-addressed), its lifter fixes.
+The other title is one a port of ours already covers, Panzer Dragoon Orta
+(Orta Recomp) or Jet Set Radio Future (Concept of Love). Titles of the same
+years share XDK libraries (D3D, DSOUND, XAPI...) and sometimes middleware;
+every function both contain is work that port already did: its name, its
+override (re-addressed), its lifter fixes.
 
 How: both XBEs go through xboxrecomp's disassembler (cached under
 build/match/). Each function is fingerprinted from its instructions with
@@ -23,11 +24,15 @@ addresses), kernel imports kept by ordinal. Then:
              1.5x; shown with its 3-gram similarity. Weakest: check it.
   similar    not identical (another XDK build, a small change), but most
              instruction 3-grams shared; only tried where it matters: XDK
-             sections, and JSRF functions the JSRF port overrides.
+             sections, and functions the other port overrides.
 
 Matched pairs that are identical also pair the data addresses they use, so
-JSRF tables the overrides read (D3D__RenderState and friends) get their Orta
-address too.
+the other title's tables its port's overrides read (D3D__RenderState and
+friends) get their Mad Dash address too.
+
+--port: a local clone of the other title's port (its src/ overrides and
+hooks, its tools/*_seeds.json). --listing: a decompilation listing.tsv
+(JSRF-Decompilation's ghidra/import/listing.tsv, or its folder).
 
 Everything is written under build/match/ (git-ignored) and to the terminal.
 Nothing from either game goes in the repository; the names come from your
@@ -37,6 +42,7 @@ local clones at run time. names.json there feeds tools/recomp.py --names.
 import argparse
 import collections
 import csv
+import glob
 import hashlib
 import json
 import os
@@ -200,7 +206,7 @@ def grams(f):
     return f.grams
 
 
-# ── Names from the JSRF port and the JSRF decomp listing ──────────────
+# ── Names from the other title's port and a decomp listing ──────────
 
 SUB_RE = re.compile(r"^void sub_([0-9A-Fa-f]{8})(_enter)?\s*\(void\)")
 TRACE_RE = re.compile(r'd3d_trace_call\(0x([0-9A-Fa-f]{8})u?,\s*"([^"]*)"')
@@ -211,7 +217,7 @@ C_TYPES = {"VOID", "void", "DWORD", "BOOL", "HANDLE", "HRESULT", "ULONG", "LONG"
 
 
 def load_col(col):
-    """JSRF addresses the JSRF port overrides or hooks, with what it calls them.
+    """Other-title addresses its port overrides or hooks, with what it calls them.
 
     Returns ({va: [(kind, name, file)]}, {constant va: [file]}).
     """
@@ -278,7 +284,7 @@ def similarity(a, b):
 
 
 def match(pf, jf, interesting):
-    """{orta va: (jsrf va, how)}"""
+    """{our va: (other va, how)}"""
     pairs, used_j = {}, set()
 
     def add(p, j, how):
@@ -369,7 +375,7 @@ def match(pf, jf, interesting):
 
 
 def data_map(pairs, pf, jf):
-    """{jsrf data va: (orta data va, votes, total)} from identical pairs."""
+    """{other data va: (our data va, votes, total)} from identical pairs."""
     votes = collections.defaultdict(collections.Counter)
     for p, (j, how) in pairs.items():
         if how.startswith("exact") and len(pf[p].refs) == len(jf[j].refs):
@@ -386,25 +392,29 @@ def data_map(pairs, pf, jf):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("orta", help="Mad Dash Racing default.xbe")
-    ap.add_argument("jsrf", help="Jet Set Radio Future default.xbe")
-    ap.add_argument("--col", help="local clone of the JSRF port (its overrides and seeds)")
-    ap.add_argument("--jsrf-listing", help="local JSRF-Decompilation clone or its listing.tsv")
+    ap.add_argument("ours", help="Mad Dash Racing default.xbe")
+    ap.add_argument("other", help="the other title's default.xbe (Orta, JSRF)")
+    ap.add_argument("--port", help="local clone of the other title's port (its overrides and seeds)")
+    ap.add_argument("--listing", help="local decompilation clone or its listing.tsv")
     ap.add_argument("--work", default=os.path.join(ROOT, "build", "match"))
     args = ap.parse_args()
 
     work = os.path.abspath(args.work)
-    seeds = os.path.join(args.col, "tools", "jsrf_seeds.json") if args.col else None
-    print("== Orta")
-    orta = Image(args.orta, work)
-    print("== JSRF")
-    jsrf = Image(args.jsrf, work, seeds if seeds and os.path.isfile(seeds) else None)
+    seeds = None
+    if args.port:
+        found = sorted(glob.glob(os.path.join(args.port, "tools", "*_seeds.json")))
+        seeds = found[0] if found else None
+    print("== Mad Dash")
+    ours = Image(args.ours, work)
+    print("== other")
+    other = Image(args.other, work, seeds)
+    on = other.info["title"] or "other"
 
-    overrides, constants = load_col(args.col) if args.col else ({}, {})
-    listing = load_listing(args.jsrf_listing) if args.jsrf_listing else {}
+    overrides, constants = load_col(args.port) if args.port else ({}, {})
+    listing = load_listing(args.listing) if args.listing else {}
 
     print("\nfingerprinting...", flush=True)
-    pf, jf = fingerprint_all(orta), fingerprint_all(jsrf)
+    pf, jf = fingerprint_all(ours), fingerprint_all(other)
     pairs = match(pf, jf, set(overrides))
     dmap = data_map(pairs, pf, jf)
 
@@ -412,15 +422,15 @@ def main():
         names = [n for _, n, _ in overrides.get(j, []) if n and n != "?"]
         return listing.get(j) or (names[0] if names else "")
 
-    lines = ["# Orta vs JSRF function match",
+    lines = [f"# Mad Dash vs {on} function match",
              "",
-             f"Orta: {orta.info['title']} {orta.info['title_id']:08X}, XDK {orta.info['xdk_build']}, "
+             f"Mad Dash: {ours.info['title']} {ours.info['title_id']:08X}, XDK {ours.info['xdk_build']}, "
              f"{len(pf)} functions",
-             f"JSRF: {jsrf.info['title']} {jsrf.info['title_id']:08X}, XDK {jsrf.info['xdk_build']}, "
+             f"Other: {other.info['title']} {other.info['title_id']:08X}, XDK {other.info['xdk_build']}, "
              f"{len(jf)} functions",
              ""]
 
-    lines += ["## By section", "", "| section | Orta functions | matched | exact |", "|---|---|---|---|"]
+    lines += ["## By section", "", "| section | Mad Dash functions | matched | exact |", "|---|---|---|---|"]
     per = collections.defaultdict(lambda: [0, 0, 0])
     for f in pf.values():
         per[f.section][0] += 1
@@ -431,8 +441,8 @@ def main():
         lines.append(f"| {sec} | {n} | {m} | {e} |")
 
     rev = {j: p for p, (j, _) in pairs.items()}
-    lines += ["", "## JSRF port overrides and hooks", "",
-              "| JSRF | name | kind | file | Orta | how |", "|---|---|---|---|---|---|"]
+    lines += ["", "## The other port's overrides and hooks", "",
+              "| other | name | kind | file | Mad Dash | how |", "|---|---|---|---|---|---|"]
     carried = 0
     for j in sorted(overrides):
         kinds = sorted({k for k, _, _ in overrides[j]})
@@ -442,24 +452,25 @@ def main():
         lines.append(f"| {j:08X} | {jname(j)} | {','.join(kinds)} | {','.join(files)} | "
                      f"{f'{p:08X}' if p else '-'} | {pairs[p][1] if p else ''} |")
 
-    if args.col:
-        lines += ["", "## Data addresses in the JSRF port's code", "",
-                  "Constants in its sources that are JSRF data addresses, paired "
+    if args.port:
+        lines += ["", "## Data addresses in the other port's code", "",
+                  "Constants in its sources that are the other title's data addresses, paired "
                   "through identical functions (votes / uses).", "",
-                  "| JSRF | Orta | votes | files |", "|---|---|---|---|"]
+                  "| other | Mad Dash | votes | files |", "|---|---|---|---|"]
         for j in sorted(constants):
             if j in dmap:
                 p, n, tot = dmap[j]
                 lines.append(f"| {j:08X} | {p:08X} | {n}/{tot} | {', '.join(sorted(constants[j]))} |")
 
-    if seeds and os.path.isfile(seeds):
+    if seeds:
         with open(seeds) as f:
             js = [int(e["start"], 16) for e in json.load(f)]
-        lines += ["", "## JSRF runtime seeds found in Orta (candidates for tools/mdr_seeds.json)", ""]
+        lines += ["", f"## Its runtime seeds ({os.path.basename(seeds)}) found in Mad Dash "
+                  "(candidates for tools/mdr_seeds.json)", ""]
         for j in js:
             lines.append(f"- {j:08X} -> {rev[j]:08X}" if j in rev else f"- {j:08X} -> not matched")
 
-    lines += ["", "## All matches", "", "| Orta | JSRF | section | how | name |", "|---|---|---|---|---|"]
+    lines += ["", "## All matches", "", "| Mad Dash | other | section | how | name |", "|---|---|---|---|---|"]
     for p in sorted(pairs):
         j, how = pairs[p]
         lines.append(f"| {p:08X} | {j:08X} | {pf[p].section} | {how} | {jname(j)} |")
@@ -468,7 +479,7 @@ def main():
     for p, (j, how) in pairs.items():
         n = jname(j)
         if n:
-            names[f"0x{p:08X}"] = {"name": n, "jsrf": f"0x{j:08X}", "how": how}
+            names[f"0x{p:08X}"] = {"name": n, "other": f"0x{j:08X}", "how": how}
 
     os.makedirs(work, exist_ok=True)
     report = os.path.join(work, "report.md")
@@ -478,13 +489,13 @@ def main():
         json.dump(names, f, indent=1, sort_keys=True)
 
     how = collections.Counter(h.split()[0] for _, h in pairs.values())
-    print(f"\nOrta XDK {orta.info['xdk_build']}, JSRF XDK {jsrf.info['xdk_build']}")
-    print(f"matched {len(pairs)} of {len(pf)} Orta functions: "
+    print(f"\nMad Dash XDK {ours.info['xdk_build']}, {on} XDK {other.info['xdk_build']}")
+    print(f"matched {len(pairs)} of {len(pf)} Mad Dash functions: "
           + ", ".join(f"{n} {k}" for k, n in how.most_common()))
     for sec, (n, m, e) in sorted(per.items(), key=lambda x: -x[1][0]):
         print(f"  {sec:<10} {m:>6} / {n:<6} ({e} exact)")
     if overrides:
-        print(f"JSRF port overrides/hooks found in Orta: {carried} of {len(overrides)}")
+        print(f"the other port's overrides/hooks found in Mad Dash: {carried} of {len(overrides)}")
     print(f"\nreport: {report}\nnames : {os.path.join(work, 'names.json')} "
           f"({len(names)} names, for tools/recomp.py --names)")
 

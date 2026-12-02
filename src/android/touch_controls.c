@@ -7,7 +7,7 @@
  * forwards touches, the screen size and whether a gamepad is connected, and
  * draws the controls from descore_touch_get_shapes(). The game thread reads
  * what they hold through mdr_touch_add(), from the shared input code
- * (src/hle/input_hle.c), so Orta and pd1 both get them, as a first
+ * (src/hle/input_hle.c), as a first
  * controller: a stick for the left thumbstick and the Xbox buttons, labelled
  * as on the pad. MENU opens the options (F1, sent by Java).
  *
@@ -25,9 +25,10 @@
 #include "gfx/overlay.h"
 
 /* Buttons, in descore's order; a held button sends its own index as its key
- * (U-TURN sends L's and R's: the game turns round on both at once). Labels
- * are Orta's actions: A fires (held: lock-on), X glides forward and B back
- * (boost, brake), Y changes form, Black is berserk, L and R turn. */
+ * (U-TURN sends L's and R's: Orta turned round on both at once). Labels
+ * are still Orta Recomp's actions (A fires, X boosts, B brakes, Y changes
+ * form, Black is berserk): to be relabelled and laid out for Mad Dash's
+ * controls when Android is taken up. */
 enum {
     BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_LT, BUTTON_RT, BUTTON_BLACK, BUTTON_START,
     BUTTON_UTURN,               /* L and R together */

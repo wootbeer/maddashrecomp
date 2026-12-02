@@ -5341,9 +5341,9 @@ static void present_to_window(SDL_GPUCommandBuffer *cmd)
         float aw = mdr_widescreen_active() ? frame_h * mdr_widescreen_ratio() : (float)frame_w;
         float kf = SDL_min((float)sw / aw, (float)sh / frame_h);
         float kz = SDL_max((float)sw / aw, (float)sh / frame_h);
-        /* Zoom is for Orta, whose widescreen modes fill most of a wide
-         * window: pd1 is 4:3 only, and zoomed to a 21:9 window it lost
-         * 40% of its height (its menus with it). It keeps bars. */
+        /* Zoom only for the main program (Mad Dash's): Orta Recomp's
+         * second one, pd1, was 4:3 only, and zoomed to a 21:9 window it
+         * lost 40% of its height. A second program keeps bars. */
         float k = st->fit == MDR_FIT_ZOOM && mdr_program_active() == MDR_PROGRAM_MAIN ? kz : kf;
         float mr[4];
         SDL_zero(fitv);
@@ -8061,13 +8061,13 @@ void mdr_gfx_game_finished(void)
     SDL_UnlockMutex(q_lock);
 }
 
-/* Display > Frame rate 30 (Orta only): every other game frame is shown, a
+/* Display > Frame rate 30 (the main program only): every other game frame is shown, a
  * steady 30 fps -- smoother on a weak GPU than a rate that swings between 30
  * and 60, and half its work. The game still runs at 60; an odd frame is left
  * where the game thread hands frames over, so the next one replaces it and
  * carries its texture uploads, as for any frame not drawn. One waiting over
- * 40 ms (the game paused or loading), a capture or a screenshot is shown. pd1
- * keeps its own 20 fps, each frame three vblanks. */
+ * 40 ms (the game paused or loading), a capture or a screenshot is shown. (Orta
+ * Recomp's pd1 kept its own 20 fps, each frame three vblanks.) */
 static bool skip_odd_frame(const frame_data *f, bool cap30)
 {
     return cap30 && (f->frame & 1) && !shot_frame(f)

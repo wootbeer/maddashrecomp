@@ -1,6 +1,6 @@
 /* On-screen touch controls (Android): what they hold, added to the first
- * controller port's Xbox gamepad state (src/hle/input_hle.c, so Orta and
- * pd1 alike). See touch_controls.c. */
+ * controller port's Xbox gamepad state (src/hle/input_hle.c). See
+ * touch_controls.c. */
 #pragma once
 #include <stdint.h>
 

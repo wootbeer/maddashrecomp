@@ -9,8 +9,9 @@ import android.util.Log;
 import java.io.File;
 
 /**
- * Starts the game again in a new process, on the program the one before asked for (Pandora's
- * Box's PANZER DRAGOON, and back to Orta from its title). The game runs once per process
+ * Starts the game again in a new process, with the launch the one before asked for, when
+ * src/guest/relaunch.c cannot reboot it in place (Mad Dash's level loads reboot in place;
+ * kept from Orta Recomp, whose disc had two programs). The game runs once per process
  * (src/guest/relaunch.c), as the PC builds restart theirs, so the game's process ends and this
  * activity, in a process of its own (":relaunch"), waits for it to be gone and then starts
  * MadDashActivity with the arguments it was handed (MadDashActivity.getArguments).
