@@ -226,9 +226,12 @@ void sub_0028451D(void)
     }
 
     id = mdr_voice_create(&vd);
-    obj = guest_alloc(OBJ_SIZE);
-    if (!id || !obj)
+    obj = id ? guest_alloc(OBJ_SIZE) : 0;
+    if (!obj) {
+        if (id)
+            mdr_voice_destroy(id);
         RETURN(16, DSERR_OUTOFMEMORY);
+    }
     MEM32(obj + OBJ_TAG) = TAG_BUFFER;
     if (id < MAX_3D) {
         memset(&src3d[id], 0, sizeof src3d[id]);
@@ -241,9 +244,8 @@ void sub_0028451D(void)
     MEM32(obj + OBJ_OWN) = data;
     MEM32(pp) = obj;
 
-    TRACE("CreateSoundBuffer voice %d", id);
-    TRACE("CreateSoundBuffer flags 0x%x, %u bytes, %s %u ch %u Hz, %d bins -> 0x%08x",
-          flags, bytes, vd.format == MDR_FMT_XADPCM ? "adpcm" : vd.format == MDR_FMT_PCM8 ? "pcm8" : "pcm16",
+    TRACE("CreateSoundBuffer voice %d, flags 0x%x, %u bytes, %s %u ch %u Hz, %d bins -> 0x%08x",
+          id, flags, bytes, vd.format == MDR_FMT_XADPCM ? "adpcm" : vd.format == MDR_FMT_PCM8 ? "pcm8" : "pcm16",
           vd.channels, vd.sample_rate, vd.bin_count, obj);
     for (int i = 0; i < vd.bin_count; i++)
         TRACE("  0x%08x bin %u volume %d", obj, vd.bins[i].bin, vd.bins[i].volume);
@@ -525,13 +527,6 @@ void sub_0028388A(void)
         last = env;
         mdr_mixer_set_i3dl2(&env);
     }
-    if (p)
-        TRACE("SetI3DL2Listener room %d hf %d rolloff %.2f decay %.2f s hf ratio %.2f "
-              "reflections %d delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f "
-              "hf ref %.0f", (int32_t)MEM32(p), (int32_t)MEM32(p + 4), fval(MEM32(p + 8)),
-              fval(MEM32(p + 12)), fval(MEM32(p + 16)), (int32_t)MEM32(p + 20),
-              fval(MEM32(p + 24)), (int32_t)MEM32(p + 28), fval(MEM32(p + 32)),
-              fval(MEM32(p + 36)), fval(MEM32(p + 40)), fval(MEM32(p + 44)));
     RETURN(12, DS_OK);
 }
 
@@ -580,9 +575,9 @@ void sub_0028404A(void)
 void sub_0028398F(void)
 {
     uint32_t b = ARG(0), off = ARG(1), n = ARG(2), flags = ARG(7);
-    uint32_t data = MEM32(b + OBJ_DATA), size = MEM32(b + OBJ_BYTES);
-    uint32_t n1, n2;
     int id = voice_of(b);
+    uint32_t data = id ? MEM32(b + OBJ_DATA) : 0, size = id ? MEM32(b + OBJ_BYTES) : 0;
+    uint32_t n1, n2;
 
     if (!id || !data || !size) {
         TRACE("Lock 0x%08x refused: voice %d, data 0x%08x, %u bytes", b, id, data, size);
@@ -877,9 +872,13 @@ void sub_0028470F(void)
 
     memset(s, 0, sizeof *s);
     s->voice = mdr_voice_create(&vd);
-    obj = guest_alloc(STR_SIZE);
-    if (!s->voice || !obj)
+    obj = s->voice ? guest_alloc(STR_SIZE) : 0;
+    if (!obj) {
+        if (s->voice)
+            mdr_voice_destroy(s->voice);
+        s->voice = 0;
         RETURN(8, DSERR_OUTOFMEMORY);
+    }
     s->obj = obj;
     s->max_packets = MEM32(desc + 4) ? MEM32(desc + 4) : 1;
     if (s->max_packets > STREAM_PACKETS)

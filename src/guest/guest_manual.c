@@ -42,10 +42,8 @@ const char *maddash_built_from(void)
  *   - A vtable dispatch to an address not in the dispatch table
  *   - A function pointer loaded from uninitialized or corrupt memory
  *   - A kernel thunk address that the bridge doesn't handle
- *
- * During early bring-up you will see many of these. Most are harmless
- * (the ICALL macro pops the dummy return address and continues).
- * Focus on the ones that cause crashes or incorrect behavior.
+ * The ICALL macro pops the dummy return address and continues; the log
+ * shows the first few in full, for tools/mdr_seeds.json.
  */
 void recomp_icall_fail_log(uint32_t va)
 {
@@ -59,7 +57,7 @@ void recomp_icall_fail_log(uint32_t va)
         if (g_icall_trace[idx])
             fprintf(stderr, "    [%2d] 0x%08X\n", i, g_icall_trace[idx]);
     }
-    fflush(stderr);    {   /* The first few in full: who called, with what. The call has pushed
+    {   /* The first few in full: who called, with what. The call has pushed
          * its guest return address, so the stack names the caller and the
          * code addresses above it its callers. */
         static int detailed;
@@ -136,7 +134,6 @@ void recomp_icall_not_code_log(uint32_t va)
  * instruction is still a no-op; this only stops the omission being silent.
  * RECOMP_UNIMPL_TRAP=1 aborts at the first hit, at the guest address of the
  * cause rather than wherever the damage surfaces. */
-#include <stdlib.h>
 
 void recomp_unimpl(const char *text, uint32_t va)
 {

@@ -47,8 +47,6 @@ bool mdr_widescreen_needs_restart(void)
     return made_for != mdr_settings_get()->aspect;
 }
 
-void mdr_widescreen_frame(void) {}
-
 /* MDR_WIDE_SKIP=addr[,addr...]: cameras made from these return addresses
  * keep 4:3 (finding which camera a stretched effect comes from). */
 static bool skipped(uint32_t ret)

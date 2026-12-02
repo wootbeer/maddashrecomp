@@ -85,11 +85,9 @@ enum { MDR_MOVIE_ORIGINAL, MDR_MOVIE_BARS, MDR_MOVIE_STRETCH, MDR_MOVIE_ZOOM, MD
  * widescreen): src/guest/widescreen.c. */
 bool mdr_widescreen_active(void);
 float mdr_widescreen_ratio(void);
-/* The aspect setting asks for 4:3 in a widescreen game or the other way:
- * that takes a restart (16:9 and 21:9 switch at the next frame). */
+/* The aspect setting differs from the one the race's cameras were made
+ * for: it applies at the next race. */
 bool mdr_widescreen_needs_restart(void);
-/* Game thread, once a frame: applies a change between 16:9 and 21:9. */
-void mdr_widescreen_frame(void);
 
 /* The current settings: defaults until mdr_config_load reads the file. */
 mdr_settings *mdr_settings_get(void);

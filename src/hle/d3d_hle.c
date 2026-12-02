@@ -1,5 +1,5 @@
 /*
- * Direct3D for Mad Dash Racing, replaced at its API (bring-up).
+ * Direct3D for Mad Dash Racing, replaced at its API.
  *
  * The title links the XDK's Direct3D 8 (D3D8 3925), which drives the NV2A
  * GPU directly. Its entry points are replaced here one by one. Carried over
@@ -11,16 +11,15 @@
  * Conventions: __stdcall, arguments at g_esp + 4 + 4n, each function pops
  * exactly what the original's `ret N` did.
  *
- * So far: the frame clock (BlockUntilVerticalBlank and the vblank callback),
+ * Here: the frame clock (BlockUntilVerticalBlank and the vblank callback),
  * CreateDevice (opens our window), Clear, Present (the end of a frame: 3925
- * has no Swap), CDevice::KickOff and D3D_BlockOnTime (no GPU to wait for).
- *
- * Not yet: draws. Mad Dash's display-list player (0x001ECBA0, with
+ * has no Swap), CDevice::KickOff and D3D_BlockOnTime (no GPU to wait for),
+ * and the draw path. Mad Dash's display-list player (0x001ECBA0, with
  * 0x001ECAD0 and 0x001ECB30) writes NV2A methods into the push buffer
  * itself -- vertex arrays (0x1720/0x1760), texture stages (0x1B00..), a few
  * states -- through the device's write cursor (the device's first word,
  * 0x00248E90), and calls D3D only for the draws, vertex shader constants
- * and textures. See docs/STATE.md.
+ * and textures: pb_catch_up reads those methods back before each draw.
  */
 
 #include "recomp_types.h"
@@ -92,14 +91,6 @@ static void call_guest_cdecl1(uint32_t fn_va, uint32_t arg)
     g_esp += 4;         /* __cdecl: the caller pops the argument */
 }
 
-/* D3DDevice_BlockUntilVerticalBlank(): no arguments.
- *
- * On the console this waits for the GPU's vblank interrupt, whose handler
- * also runs the title's vertical-blank callback. JSRF paced everything from
- * it (a thread waited here and woke the main thread); Orta's game loop does
- * the same through Swap's presentation interval; Mad Dash through
- * Present's. So this is the frame clock,
- * and the place a different refresh rate will be decided later. */
 /* Sleep until the next vblank on the shared timeline; returns its index.
  * Vblanks fall on one fixed timeline and every waiter wakes at the next one,
  * as on hardware. */
@@ -259,7 +250,10 @@ void mdr_d3d_vblank_wait(void)
         exit(0);
     }
 }
-/* D3DDevice_BlockUntilVerticalBlank(): no arguments, `ret`. */
+/* D3DDevice_BlockUntilVerticalBlank(): no arguments, `ret`. On the console
+ * it waits for the GPU's vblank interrupt, whose handler also runs the
+ * title's vertical-blank callback; Mad Dash paces its frames through
+ * Present's presentation interval, which waits here: the frame clock. */
 void sub_0023B240(void)
 {
     mdr_d3d_vblank_wait();
@@ -356,7 +350,6 @@ void sub_002473A0(void)
     static Uint64 last_vblank;
     uint64_t n;
 
-    mdr_widescreen_frame();
     mdr_gfx_set_race(race_now || race_last);    /* frame interpolation: races only */
     backdrop_frame = false;
     wide_frame();
@@ -770,15 +763,6 @@ void sub_0023C250_enter(void)
             return;
         }
 }
-/* D3DDevice_SetRenderState_Simple(method in ecx, value in edx): writes one
- * NV2A method to the push buffer. The XDK's inline SetRenderState stores the
- * value in D3D__RenderState before calling it, but Orta's renderer object calls
- * it directly (0x00279C70 sets COLORWRITEENABLE this way, others blending and
- * the depth test), so the table we read at draw time never saw those states:
- * blending stayed off and text boxes came out opaque. Record the value under
- * the state whose method it is, from the XDK's own encode table (states 57-83;
- * the values of simple states are the NV2A ones). */
-
 /* D3DTEXTURESTAGESTATETYPE: as in 4134 (SetTextureState_TexCoordIndex,
  * 0x002AFF70, writes index 28). */
 enum {
@@ -842,35 +826,18 @@ static void target_size(int *w, int *h)
     mdr_gfx_surface_size(&cur_rt, w, h);
 }
 
-static mdr_surface surface_of(uint32_t surf)
-{
-    mdr_surface s = { 0, 0, 0 };
-
-    if (!surf)
-        return s;
-    for (int i = 0; i < nbackbuffers; i++)
-        if (backbuffers[i] == surf || MEM32(backbuffers[i] + 4) == MEM32(surf + 4))
-            return s;
-    s.data = MEM32(surf + 4);
-    s.format_word = MEM32(surf + 0xC);
-    s.size_word = MEM32(surf + 0x10);
-    return s;
-}
-
 /* ── Fixed-function lighting state ─────────────────────────────────────── */
 
 static void unpack_d3dcolor(uint32_t c, float out[4]);
 static uint32_t pack_color(const float *c);
 
 
-/* The lights switched on, as the device keeps them: LightEnable links each
- * one into a list (any index; Orta uses 0-9 and 33-35), and each entry
- * starts with the D3DLIGHT8 SetLight stored. Like the library's upload, at
- * most 8. Returns how many were written to out. (Orta's; see below.) */
+/* The lights switched on (at most 8, D3DLIGHT8 each): none. Mad Dash links
+ * no LightEnable or SetLight; its programs light themselves. */
 static int enabled_lights(uint32_t out[8])
 {
     (void)out;
-    return 0;       /* 3925's device light list not found yet; programs light themselves */
+    return 0;
 }
 
 static float lf(uint32_t bits)
@@ -1077,10 +1044,11 @@ static void program_inputs(mdr_vsh_program *p)
     }
 }
 
-/* D3DDevice_SetPixelShaderConstant(Register, pConstantData, ConstantCount):
- * float4 constants 0-15, routed to a stage's C0/C1 by the definition's
- * PSC0Mapping/PSC1Mapping (a nibble per stage, 0xF = the definition's own
- * PSConstant value). */
+/* D3DDevice_SetPixelShaderConstant's float4 constants 0-15, routed to a
+ * stage's C0/C1 by the definition's PSC0Mapping/PSC1Mapping (a nibble per
+ * stage, 0xF = the definition's own PSConstant value). Mad Dash links no
+ * SetPixelShaderConstant, so none is ever set: every stage uses its
+ * definition's own constants. */
 static float psconst[16][4];
 static bool psconst_set[16];
 
@@ -1192,7 +1160,7 @@ static void fill_draw_state(mdr_draw *d, bool pretransformed)
     d->ps.color_write = RS(RS_COLORWRITEENABLE);
     /* D3DCULL_NONE 0, D3DCULL_CW 0x900, D3DCULL_CCW 0x901 (GL-valued). */
     d->ps.cull = RS(RS_CULLMODE) == 0x900 ? 1 : RS(RS_CULLMODE) == 0x901 ? 2 : 0;
-    /* Stencil (STENCILENABLE 144 and STENCILFAIL 145: their setters write
+    /* Stencil (STENCILENABLE 124 and STENCILFAIL 125: their setters write
      * there; the rest sit with the simple states). */
     if (RS(RS_STENCILENABLE)) {
         d->ps.stencil_enable = 1;
@@ -1335,7 +1303,7 @@ static void fill_draw_state(mdr_draw *d, bool pretransformed)
             }
         }
     }
-    /* Fog (FOGCOLOR is state 138 in 4928: its setter writes there). */
+    /* Fog (FOGCOLOR, state 118: its setter writes there). */
     if (RS(RS_FOGENABLE)) {
         uint32_t v;
         d->ff.fog_mode[0] = 1;
@@ -2469,7 +2437,7 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
  * where the camera put it. Fixed 2D (the race HUD, the title) comes from
  * the display list's vertex arrays, and the only such quad in a race is the
  * full-screen one that darkens the stencil shadows (left as it is). Text
- * only -- two quads or more, and not on a fixed panel (on_box): the same
+ * only -- two quads or more, and not on a fixed panel (on_box_near): the same
  * path draws the save popup's box, its edge lines and its text, all laid
  * out fixed (left where the camera would have put them, the lines stood off
  * the box and the text off its middle). */
@@ -2696,11 +2664,6 @@ static void box_note(const mdr_draw *d, uint32_t count, float lo, float hi, floa
 }
 
 static bool on_box_near(float lo, float hi, float top, float bot, float margin);
-
-static bool on_box(float lo, float hi, float top, float bot)
-{
-    return on_box_near(lo, hi, top, bot, 0.0f);
-}
 
 /* margin: how far beside a box still counts (a single quad: the popup's
  * edge lines sit just outside its box). */
@@ -3176,6 +3139,10 @@ static struct {
     uint16_t set;                /* registers written since Begin */
 } immp;
 
+/* End's staging block for immediate-mode program vertices, in the guest
+ * heap: forgotten at a reboot, which starts the heap over. */
+static uint32_t imm_stage, imm_stage_bytes;
+
 static void imm_set(uint32_t reg, float a, float b, float c, float d)
 {
     float v[4] = { a, b, c, d };
@@ -3293,22 +3260,21 @@ void sub_00247B70(void)
     if (imm.active && prog_selected && immp.n) {
         /* Stage the vertices in guest memory as the program's arrays, for
          * the draw path, which reads the game's own vertex bytes. */
-        static uint32_t stage, stage_bytes;
         uint32_t bytes = immp.n * (uint32_t)sizeof immp.reg, saved_off[16], saved_fmt[16];
-        if (bytes > stage_bytes) {
-            if (stage)
-                xbox_HeapFree(stage);
-            stage_bytes = bytes * 2;
-            stage = xbox_HeapAlloc(stage_bytes, 16);
+        if (bytes > imm_stage_bytes) {
+            if (imm_stage)
+                xbox_HeapFree(imm_stage);
+            imm_stage_bytes = bytes * 2;
+            imm_stage = xbox_HeapAlloc(imm_stage_bytes, 16);
         }
-        if (stage) {
-            memcpy((void *)XBOX_PTR(stage), immp.v, bytes);
+        if (imm_stage) {
+            memcpy((void *)XBOX_PTR(imm_stage), immp.v, bytes);
             memcpy(saved_off, nv.va_offset, sizeof saved_off);
             memcpy(saved_fmt, nv.va_format, sizeof saved_fmt);
             for (int r = 0; r < 16; r++) {
                 /* FLOAT4 (0x42) at stride 256: the NV2A's format word */
                 nv.va_format[r] = (immp.set & (1u << r)) ? (256u << 8) | 0x42u : 0;
-                nv.va_offset[r] = stage + 16u * (uint32_t)r;
+                nv.va_offset[r] = imm_stage + 16u * (uint32_t)r;
             }
             nv_staged = true;
             submit(imm.type, nv_array_base(0), 256, 0, immp.n, sequential(immp.n), immp.n);
@@ -3517,6 +3483,7 @@ void sub_002477D0(void)
  * programs found stay: they are kept by their words, not their address. */
 void mdr_d3d_reboot(void)
 {
+    imm_stage = imm_stage_bytes = 0;
     vblank_data = 0;
     pb_mark = 0;
     memset(&nv, 0, sizeof nv);
