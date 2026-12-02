@@ -82,15 +82,25 @@ static int sc(int v)
     return (int)lroundf((float)v * rscale);
 }
 
-/* Shadows (Options > Display): Low keeps shadow maps (depth-only targets)
- * at the game's size, lighter on the GPU at high scales; High scales them
- * with everything else. Read by choose_quality. */
+/* Shadows (shadows=low in the settings): Low keeps shadow maps
+ * (depth-only targets) at the game's size, lighter on the GPU at high
+ * scales; High scales them with everything else, up to 4x. Read by
+ * choose_quality. */
 static bool shadow_native;
+
+/* A shadow map's scale: the render scale, at most 4 (Mad Dash's 2048x1024
+ * map at 6x was 12288x6144, ~300 MB: Jedi Starfighter Recomp's AMD driver
+ * timed out on its own of that size); 1 with Shadows Low. The draws into
+ * it take the target's own scale (vsx, vsy), so any scale lines up. */
+static float shadow_scale(void)
+{
+    return shadow_native ? 1.0f : SDL_min(rscale, 4.0f);
+}
 
 /* A target's size in our pixels. */
 static uint32_t target_px(uint32_t v, bool depth_only)
 {
-    return depth_only && shadow_native ? v : (uint32_t)sc((int)v);
+    return depth_only ? (uint32_t)lroundf((float)v * shadow_scale()) : (uint32_t)sc((int)v);
 }
 static SDL_GPUSampleCount sample_count = SDL_GPU_SAMPLECOUNT_1;
 static SDL_GPUTexture *frame_ms;

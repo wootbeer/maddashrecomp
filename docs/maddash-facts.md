@@ -140,6 +140,10 @@ default.xbe's (the only one recognised).
 - The game: one ADPCM buffer per sound (DSBUFFERDESC built at 0x00153B87),
   music streams (DirectSoundCreateStream at 0x001512BC, 3 packets), the DSP
   image `soundBins\dsstdfx.bin`, two I3DL2 listener presets.
+- A shadow map: a 2048x1024 depth-only target at 0x00408000 (LIN_R5G6B5
+  format word, D16 compare: SHADOWFUNC 0x200/0x204/0x207 seen), at least
+  on the Windows run at 4x. The renderer draws it at the render scale up
+  to 4x (8192x4096), the game's size with shadows=low.
 - Reverb: a table of 25 I3DL2 listener presets at 0x00301E40 (48 bytes
   each, the XDK's standard environments; index 0 off), the current index
   at 0x00336284. 0x00153840 sets an environment by index, 0x001537F0 the

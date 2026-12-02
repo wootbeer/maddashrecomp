@@ -88,9 +88,10 @@ static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_
 static const int picture_items[] = { ITEM_PIC_LOOK, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT,
                                      ITEM_PIC_RESET, ITEM_BACK };
 static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
-/* Not offered: vibration (Mad Dash never calls XInputSetState), a movie
- * framing choice (its Bink movies are not marked for the renderer) and
- * shadow-map size (its shadows are stencil volumes). */
+/* Not offered: vibration (Mad Dash never calls XInputSetState) and a movie
+ * framing choice (its Bink movies are not marked for the renderer). Shadow
+ * maps (Mad Dash has a 2048x1024 one) follow the render scale up to 4x;
+ * shadows=low in the settings keeps them at the game's size. */
 static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_BACK };
 /* Cheats: changes to what the game allows, none of them saved into the
  * game's own save (src/guest/unlocks.c). */
