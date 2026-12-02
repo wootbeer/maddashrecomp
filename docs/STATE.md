@@ -55,10 +55,13 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 
 1. The owner plays the rest of the game (other levels, Adventure's story
    and challenges, split-screen, the attract demo, saves) and sends logs.
-   Local multiplayer: up to 4 controllers on ports 1-4 (the keyboard with
-   the first); a scripted player 2 joins Versus (`MDR_INPUT_SCRIPT`
-   "1800:2a:6"); split-screen races not yet seen (widescreen, HUD Edges and
-   interpolation with 2-4 views).
+   Local multiplayer (as BattleTanx Recompiled's): Gameplay > Local
+   multiplayer (off: every controller plays player 1), Assign players
+   (each presses in turn; saved as player1..4= by controller GUID),
+   bindings per player (Controls' Player line; p2_..p4_ in the ini);
+   routing in input_hle.c's route_ports. A scripted player 2 joins Versus;
+   split-screen races not yet seen (widescreen, HUD Edges, interpolation
+   with 2-4 views).
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under
@@ -93,7 +96,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   functions; lavapipe (`apt-get install mesa-vulkan-drivers`),
   `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy`; `MDR_FAST=4`, `MDR_SCREENSHOT=dir`,
   `MDR_CAPTURE=frame`, `MDR_INPUT_SCRIPT` (from Orta; they need the D3D
-  and input hooks), `MDR_SCREENSHOT_FROM`, `MDR_NO_DRAW=1`. The cloud's
+  and input hooks; "2a" presses on port 2; menu keys kf1/kdown/kenter...
+  in ms, the menu's image saved as menu_<ms>.bmp; without MDR_NO_DRAW), `MDR_SCREENSHOT_FROM`, `MDR_NO_DRAW=1`. The cloud's
   files reach the title, Versus' character and level select (title at
   frame ~5880; "5900:right:6,6100:a:6,6500:a:6,7600:a:6"), not races.
 - A lifted function against the original x86: `src/guest/bink_diff.c`

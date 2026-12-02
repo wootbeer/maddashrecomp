@@ -30,7 +30,7 @@ static const struct {
     [MDR_IN_RTHUMB] = { "R stick", "rthumb", { SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_RIGHT_STICK } },
 };
 
-static mdr_binding bindings[MDR_IN_COUNT];
+static mdr_binding bindings[MDR_PLAYERS][MDR_IN_COUNT];
 static SDL_SpinLock mouse_lock;
 static float mouse_dx, mouse_dy;
 static SDL_AtomicInt mouse_held;
@@ -105,11 +105,16 @@ void mdr_mouse_take(float *dx, float *dy)
 }
 static bool ready;
 
-mdr_binding *mdr_input_bindings(void)
+mdr_binding *mdr_input_bindings_for(int player)
 {
     if (!ready)
         mdr_input_reset();
-    return bindings;
+    return bindings[player >= 0 && player < MDR_PLAYERS ? player : 0];
+}
+
+mdr_binding *mdr_input_bindings(void)
+{
+    return mdr_input_bindings_for(0);
 }
 
 const char *mdr_input_button_name(int b)
@@ -117,11 +122,107 @@ const char *mdr_input_button_name(int b)
     return b >= 0 && b < MDR_IN_COUNT ? buttons[b].name : "?";
 }
 
-void mdr_input_reset(void)
+void mdr_input_reset_player(int player)
 {
     for (int i = 0; i < MDR_IN_COUNT; i++)
-        bindings[i] = buttons[i].def;
+        bindings[player][i] = buttons[i].def;
+}
+
+void mdr_input_reset(void)
+{
+    for (int p = 0; p < MDR_PLAYERS; p++)
+        mdr_input_reset_player(p);
     ready = true;
+}
+
+/* ── Players ─────────────────────────────────────────────────────────── */
+
+static SDL_SpinLock players_lock;
+static mdr_player_dev players[MDR_PLAYERS];
+static bool assigned;
+static int assigning = -1;
+
+bool mdr_players_assigned(void)
+{
+    return assigned;
+}
+
+void mdr_player_device(int player, mdr_player_dev *out)
+{
+    SDL_LockSpinlock(&players_lock);
+    *out = players[player];
+    SDL_UnlockSpinlock(&players_lock);
+}
+
+void mdr_players_auto(void)
+{
+    SDL_LockSpinlock(&players_lock);
+    SDL_zeroa(players);
+    assigned = false;
+    SDL_UnlockSpinlock(&players_lock);
+    assigning = -1;
+}
+
+void mdr_players_assign_start(void)
+{
+    SDL_LockSpinlock(&players_lock);
+    SDL_zeroa(players);
+    assigned = true;
+    SDL_UnlockSpinlock(&players_lock);
+    assigning = 0;
+}
+
+int mdr_players_assigning(void)
+{
+    return assigning;
+}
+
+/* The player a device already plays, or -1. */
+static int player_of(int kind, SDL_JoystickID id)
+{
+    for (int p = 0; p < MDR_PLAYERS; p++)
+        if (players[p].kind == kind && (kind == MDR_DEV_KEYBOARD || players[p].id == id))
+            return p;
+    return -1;
+}
+
+bool mdr_players_assign_event(const SDL_Event *ev)
+{
+    mdr_player_dev d;
+
+    if (assigning < 0)
+        return false;
+    SDL_zero(d);
+    if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
+        if (ev->key.key == SDLK_ESCAPE || ev->key.key == SDLK_F1) {
+            assigning = -1;
+            return true;
+        }
+        d.kind = MDR_DEV_KEYBOARD;
+        SDL_strlcpy(d.name, "Keyboard and mouse", sizeof d.name);
+    } else if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        SDL_Gamepad *g = SDL_GetGamepadFromID(ev->gbutton.which);
+        const char *name = g ? SDL_GetGamepadName(g) : NULL;
+        d.kind = MDR_DEV_PAD;
+        d.id = ev->gbutton.which;
+        SDL_GUIDToString(SDL_GetGamepadGUIDForID(d.id), d.guid, sizeof d.guid);
+        SDL_strlcpy(d.name, name ? name : "Controller", sizeof d.name);
+    } else {
+        /* the rest of a press, and motion, while waiting */
+        return ev->type == SDL_EVENT_KEY_UP || ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+               ev->type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    }
+    if (player_of(d.kind, d.id) >= 0) {     /* pressed again: done */
+        assigning = -1;
+        return true;
+    }
+    SDL_LockSpinlock(&players_lock);
+    players[assigning] = d;
+    SDL_UnlockSpinlock(&players_lock);
+    SDL_Log("input: player %d is %s", assigning + 1, d.name);
+    if (++assigning >= MDR_PLAYERS)
+        assigning = -1;
+    return true;
 }
 
 int mdr_input_pad_level(SDL_Gamepad *g, int pad)
@@ -145,11 +246,34 @@ const char *mdr_input_pad_name(int pad)
 
 bool mdr_input_load_line(const char *name, const char *value)
 {
-    bool key = strncmp(name, "key_", 4) == 0, pad = strncmp(name, "pad_", 4) == 0;
-    bool mouse = strncmp(name, "mouse_", 6) == 0;
+    mdr_binding *bindings;
+    int player = 0;
+    bool key, pad, mouse;
+
+    if (strncmp(name, "player", 6) == 0 && name[6] >= '1' && name[6] <= '4' && !name[7]) {
+        mdr_player_dev *d = &players[name[6] - '1'];
+        SDL_zerop(d);
+        if (strcmp(value, "keyboard") == 0) {
+            d->kind = MDR_DEV_KEYBOARD;
+            SDL_strlcpy(d->name, "Keyboard and mouse", sizeof d->name);
+        } else if (strncmp(value, "pad:", 4) == 0 && strlen(value) > 4 + 32 && value[4 + 32] == ':') {
+            d->kind = MDR_DEV_PAD;
+            SDL_strlcpy(d->guid, value + 4, sizeof d->guid);
+            SDL_strlcpy(d->name, value + 4 + 33, sizeof d->name);
+        }
+        assigned = true;
+        return true;
+    }
+    if (name[0] == 'p' && name[1] >= '2' && name[1] <= '4' && name[2] == '_') {
+        player = name[1] - '1';
+        name += 3;
+    }
+    bindings = mdr_input_bindings_for(player);
+    key = strncmp(name, "key_", 4) == 0;
+    pad = strncmp(name, "pad_", 4) == 0;
+    mouse = strncmp(name, "mouse_", 6) == 0;
 
     if (mouse) {
-        mdr_input_bindings();
         for (int i = 0; i < MDR_IN_COUNT; i++)
             if (strcmp(name + 6, buttons[i].ini) == 0) {
                 bindings[i].mouse = 0;
@@ -161,7 +285,6 @@ bool mdr_input_load_line(const char *name, const char *value)
     }
     if (!key && !pad)
         return false;
-    mdr_input_bindings();
     for (int i = 0; i < MDR_IN_COUNT; i++) {
         if (strcmp(name + 4, buttons[i].ini) != 0)
             continue;
@@ -181,14 +304,31 @@ bool mdr_input_load_line(const char *name, const char *value)
 
 size_t mdr_input_save(char *out, size_t cap)
 {
+    static const char *const prefix[MDR_PLAYERS] = { "", "p2_", "p3_", "p4_" };
     size_t n = 0;
+    int w;
 
-    mdr_input_bindings();
-    for (int i = 0; i < MDR_IN_COUNT && n < cap; i++) {
-        const char *k = bindings[i].key != SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeName(bindings[i].key) : "";
-        int w = snprintf(out + n, cap - n, "key_%s=%s\npad_%s=%s\nmouse_%s=%s\n", buttons[i].ini, k[0] ? k : "-",
-                         buttons[i].ini, mdr_input_pad_name(bindings[i].pad), buttons[i].ini,
-                         mdr_input_mouse_name(bindings[i].mouse));
+    for (int p = 0; p < MDR_PLAYERS; p++) {
+        const mdr_binding *b = mdr_input_bindings_for(p);
+        for (int i = 0; i < MDR_IN_COUNT && n < cap; i++) {
+            const char *k = b[i].key != SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeName(b[i].key) : "";
+            w = snprintf(out + n, cap - n, "%skey_%s=%s\n%spad_%s=%s\n%smouse_%s=%s\n", prefix[p], buttons[i].ini,
+                         k[0] ? k : "-", prefix[p], buttons[i].ini, mdr_input_pad_name(b[i].pad), prefix[p],
+                         buttons[i].ini, mdr_input_mouse_name(b[i].mouse));
+            if (w < 0)
+                return n;
+            n += (size_t)w;
+        }
+    }
+    for (int p = 0; assigned && p < MDR_PLAYERS && n < cap; p++) {
+        mdr_player_dev d;
+        mdr_player_device(p, &d);
+        if (d.kind == MDR_DEV_KEYBOARD)
+            w = snprintf(out + n, cap - n, "player%d=keyboard\n", p + 1);
+        else if (d.kind == MDR_DEV_PAD)
+            w = snprintf(out + n, cap - n, "player%d=pad:%s:%s\n", p + 1, d.guid, d.name);
+        else
+            w = snprintf(out + n, cap - n, "player%d=none\n", p + 1);
         if (w < 0)
             break;
         n += (size_t)w;

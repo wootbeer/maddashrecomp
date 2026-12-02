@@ -34,8 +34,12 @@ For Windows and Linux / Steam Deck (Linux is untested so far).
 - **Sound:** 3D positional audio through the Xbox's HRTF filters, on
   stereo speakers, headphones or 5.1 surround, the game's room reverb and a
   master volume.
-- **Controls:** controllers, keyboard and mouse, every button rebindable.
-  The menus work with the mouse too.
+- **Controls:** controllers, keyboard and mouse, every button rebindable
+  for each player. The menus work with the mouse too.
+- **Local multiplayer:** up to 4 players on their own controllers (or one
+  on the keyboard and mouse); choose who is player 1-4 in F1 > Gameplay >
+  Assign players. Off, every controller plays player 1. Split-screen is
+  untested so far.
 - **Cheats:** unlock every character and every level (versus and story)
   without changing your save.
 - **Extras:** skip the boot logos or the launcher, an FPS counter,
@@ -130,6 +134,8 @@ Known:
   shaders build ("Building shaders" shows in the corner). After that they're
   saved. New versions rebuild them once.
 - Switching between 4:3 and widescreen takes effect at the next race.
+- Split-screen (2-4 players) has not been tested with widescreen, HUD
+  Edges or frame interpolation yet.
 - USA version only.
 
 Else:

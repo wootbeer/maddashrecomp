@@ -48,6 +48,7 @@ typedef struct mdr_settings {
     bool unlock_levels;     /* Cheats: every level choosable, the save untouched (src/guest/unlocks.c) */
     bool skip_logos;        /* A pressed through the boot logos (src/guest/logos.c) */
     bool skip_launcher;     /* start the game without the launcher (src/main.c; Shift held shows it) */
+    bool local_multiplayer; /* each player their own controller (input_map.h); off: all play player 1 */
     int  touch_buttons;     /* Android: MDR_TOUCH_*, when the on-screen controls show (src/android/) */
     int  touch_size;        /* Android: their size, 90-130 % (touch_controls.c) */
     int  touch_opacity;     /* Android: their opacity, 10-100 % */

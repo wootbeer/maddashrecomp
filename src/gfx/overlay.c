@@ -41,7 +41,7 @@ static bool mdr_gfx_lsfg_active(void) { return false; }
 #endif
 
 enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_VOLUME,
-       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_3D, ITEM_HRTF,
+       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_3D, ITEM_HRTF,
        ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_LEVELS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
@@ -91,7 +91,7 @@ static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
 /* Not offered: vibration (Mad Dash never calls XInputSetState), a movie
  * framing choice (its Bink movies are not marked for the renderer) and
  * shadow-map size (its shadows are stencil volumes). */
-static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_BACK };
+static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_BACK };
 /* Cheats: changes to what the game allows, none of them saved into the
  * game's own save (src/guest/unlocks.c). */
 static const int cheats_items[] = { ITEM_CHARS, ITEM_LEVELS, ITEM_BACK };
@@ -139,10 +139,18 @@ static int nitems(void)
 #define ITEMS (page_items(&(int){ 0 }))
 #define NITEMS nitems()
 
-/* The Controls page: a line per Xbox button, then these two. While a line
- * waits for its new key or controller button, capture is set. */
-enum { CTL_MOUSE = MDR_IN_COUNT, CTL_MSPEED, CTL_RESET, CTL_BACK, CTL_COUNT };
+/* The Controls page: the player whose bindings are shown, a line per Xbox
+ * button, then the mouse, reset and back. While a line waits for its new
+ * key or controller button, capture is set. */
+enum { CTL_PLAYER, CTL_BIND, CTL_MOUSE = CTL_BIND + MDR_IN_COUNT, CTL_MSPEED, CTL_RESET, CTL_BACK, CTL_COUNT };
 static bool controls, capture;
+static int ctl_player;      /* 0-3 */
+
+/* A Controls line's row, on the page and for clicks. */
+static float ctl_row(int i)
+{
+    return 0.75f + 3.25f + (float)i + (i >= CTL_BIND ? 1.25f : 0.0f) + (i >= CTL_MOUSE ? 0.75f : 0.0f);
+}
 
 static bool open_, dirty = true, swallow;
 static int selected;
@@ -405,6 +413,15 @@ static void change(int dir)
     case ITEM_CHARS:  s->unlock_characters = !s->unlock_characters; break;
     case ITEM_LEVELS: s->unlock_levels = !s->unlock_levels; break;
     case ITEM_LOGOS:  s->skip_logos = !s->skip_logos; break;
+    case ITEM_MULTI:  s->local_multiplayer = !s->local_multiplayer; break;
+    case ITEM_ASSIGN:
+        if (dir > 0) {
+            s->local_multiplayer = true;
+            mdr_players_assign_start();
+        } else {
+            mdr_players_auto();
+        }
+        break;
     case ITEM_LAUNCHER: s->skip_launcher = !s->skip_launcher; break;
     case ITEM_VSYNC:  s->vsync = (s->vsync + (dir < 0 ? 2 : 1)) % 3; break;
     case ITEM_RATE:   s->fps30 = !s->fps30; break;
@@ -503,23 +520,26 @@ static void control_act(int a, int dir)
 {
     mdr_settings *st = mdr_settings_get();
 
-    if (selected == CTL_MOUSE) {
+    if (selected == CTL_PLAYER) {
+        ctl_player = (ctl_player + MDR_PLAYERS + (dir < 0 ? -1 : 1)) % MDR_PLAYERS;
+    } else if (selected == CTL_MOUSE) {
         st->mouse_aim = !st->mouse_aim;
     } else if (selected == CTL_MSPEED) {
         st->mouse_speed = SDL_clamp(st->mouse_speed + 10 * dir, 10, 400);
-    } else if (selected == CTL_BACK || (a < 0 && dir < 0 && selected >= MDR_IN_COUNT)) {
+    } else if (selected == CTL_BACK || (a < 0 && dir < 0 && selected >= CTL_MOUSE)) {
         controls = false;
         page = PAGE_MAIN;
         selected = index_of(ITEM_CONTROLS);
     } else if (selected == CTL_RESET) {
         if (dir > 0)
-            mdr_input_reset();
+            mdr_input_reset_player(ctl_player);
     } else if (dir > 0) {
         capture = true;
     } else {
-        mdr_input_bindings()[selected].key = SDL_SCANCODE_UNKNOWN;
-        mdr_input_bindings()[selected].pad = -1;
-        mdr_input_bindings()[selected].mouse = 0;
+        mdr_binding *b = &mdr_input_bindings_for(ctl_player)[selected - CTL_BIND];
+        b->key = SDL_SCANCODE_UNKNOWN;
+        b->pad = -1;
+        b->mouse = 0;
     }
     dirty = true;
 }
@@ -558,7 +578,7 @@ static void act(int a)
  * binding (Escape cancels). True: the event was taken. */
 static bool capture_event(const SDL_Event *ev)
 {
-    mdr_binding *b = &mdr_input_bindings()[selected];
+    mdr_binding *b = &mdr_input_bindings_for(ctl_player)[selected - CTL_BIND];
 
     if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
         if (ev->key.key != SDLK_ESCAPE && ev->key.key != SDLK_F1)
@@ -661,9 +681,9 @@ static void click(SDL_WindowID id, float x, float y, bool touch)
     col = x / cell_w;
     row = y / cell_h;
     if (controls) {
-        const float w = 38, x0 = (cols - w) / 2, y0 = 0.75f;
+        const float w = 38, x0 = (cols - w) / 2;
         for (i = 0; i < CTL_COUNT; i++) {
-            float ry = y0 + 5 + i * 1.0f + (i >= MDR_IN_COUNT ? 0.75f : 0);
+            float ry = ctl_row(i);
             if (col >= x0 && col < x0 + w && row >= ry - 0.0625f && row < ry + 1.0625f)
                 break;
         }
@@ -710,6 +730,11 @@ bool mdr_overlay_event(const SDL_Event *ev)
 {
     if (open_ && capture)
         return capture_event(ev);
+    if (open_ && mdr_players_assigning() >= 0) {
+        bool taken = mdr_players_assign_event(ev);
+        dirty = true;
+        return taken || ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP;
+    }
     if (ev->type == SDL_EVENT_KEY_DOWN) {
         SDL_Keycode k = ev->key.key;
         if (k == SDLK_F1 && !ev->key.repeat) {
@@ -889,23 +914,45 @@ static void help(float col, float row, int cols, const char *s)
     }
 }
 
+/* A player's device as the Controls page names it. */
+static void player_device_name(int player, char *out, size_t n)
+{
+    mdr_player_dev d;
+
+    if (!mdr_settings_get()->local_multiplayer) {
+        snprintf(out, n, "%s", player == 0 ? "all" : "(multiplayer off)");
+        return;
+    }
+    if (!mdr_players_assigned()) {
+        snprintf(out, n, "%s", player == 0 ? "keys + 1st pad" : player == 1 ? "2nd pad" :
+                               player == 2 ? "3rd pad" : "4th pad");
+        return;
+    }
+    mdr_player_device(player, &d);
+    snprintf(out, n, "%s", d.kind == MDR_DEV_NONE ? "none" : d.name);
+}
+
 static void draw_controls(void)
 {
-    const mdr_binding *b = mdr_input_bindings();
+    const mdr_binding *b = mdr_input_bindings_for(ctl_player);
     const float w = 38, x0 = (cols - w) / 2, y0 = 0.75f, h = 28.5f;
 
     frame(x0, y0, w, h, "CONTROLS");
     COLOR(COL_DIM);
-    text(x0 + 3, y0 + 3.5f, "button    key       pad       mouse");
+    text(x0 + 3, ctl_row(CTL_BIND) - 1.25f, "button    key       pad       mouse");
     for (int i = 0; i < CTL_COUNT; i++) {
-        float y = y0 + 5 + i * 1.0f + (i >= MDR_IN_COUNT ? 0.75f : 0);
-        char line[64];
-        if (i < MDR_IN_COUNT) {
-            const char *k = b[i].key != SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeName(b[i].key) : "-";
-            snprintf(line, sizeof line, "%-9s %-9.9s %-9.9s %.6s", mdr_input_button_name(i), k[0] ? k : "?",
-                     mdr_input_pad_label(b[i].pad), mdr_input_mouse_name(b[i].mouse));
+        float y = ctl_row(i);
+        char line[64], dev[40];
+        if (i == CTL_PLAYER) {
+            player_device_name(ctl_player, dev, sizeof dev);
+            snprintf(line, sizeof line, "< Player %d >  %.20s", ctl_player + 1, dev);
+        } else if (i < CTL_MOUSE) {
+            int bi = i - CTL_BIND;
+            const char *k = b[bi].key != SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeName(b[bi].key) : "-";
+            snprintf(line, sizeof line, "%-9s %-9.9s %-9.9s %.6s", mdr_input_button_name(bi), k[0] ? k : "?",
+                     mdr_input_pad_label(b[bi].pad), mdr_input_mouse_name(b[bi].mouse));
             if (i == selected && capture)
-                snprintf(line, sizeof line, "%-9s press a key/button/click", mdr_input_button_name(i));
+                snprintf(line, sizeof line, "%-9s press a key/button/click", mdr_input_button_name(bi));
         } else if (i == CTL_MOUSE) {
             snprintf(line, sizeof line, "%-9s %s", "Mouse aim", mdr_settings_get()->mouse_aim ? "On" : "Off");
         } else if (i == CTL_MSPEED) {
@@ -926,6 +973,32 @@ static void draw_controls(void)
     COLOR(COL_DIM);
     text(x0 + 1.5f, y0 + h - 2.25f, "A/Enter rebind  Left clear");
     text(x0 + 1.5f, y0 + h - 1.25f, "B/Esc back      Esc frees the mouse");
+}
+
+/* Assign players: each player in turn presses a button on their own
+ * controller, or a key for the keyboard and mouse. */
+static void draw_assign(void)
+{
+    const float w = 38, h = 13, x0 = (cols - w) / 2, y0 = 8;
+    int next = mdr_players_assigning();
+
+    frame(x0, y0, w, h, "PLAYERS");
+    for (int p = 0; p < MDR_PLAYERS; p++) {
+        char line[64];
+        mdr_player_dev d;
+        mdr_player_device(p, &d);
+        if (p < next)
+            snprintf(line, sizeof line, "Player %d  %.26s", p + 1, d.kind == MDR_DEV_NONE ? "none" : d.name);
+        else if (p == next)
+            snprintf(line, sizeof line, "Player %d  press a button or a key", p + 1);
+        else
+            snprintf(line, sizeof line, "Player %d  -", p + 1);
+        COLOR(p == next ? COL_TEXT_HI : COL_TEXT);
+        text(x0 + 2, y0 + 4 + p * 1.25f, line);
+    }
+    COLOR(COL_DIM);
+    text(x0 + 1.5f, y0 + h - 2.25f, "Esc/F1, or a used pad again: done");
+    text(x0 + 1.5f, y0 + h - 1.25f, "Players not pressed sit out");
 }
 
 /* A line's value as shown, and for a slider its fill (0..1), else -1. */
@@ -968,6 +1041,8 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_LEVELS: snprintf(v, n, "%s", s->unlock_levels ? "On" : "Off"); break;
     case ITEM_LOGOS:  snprintf(v, n, "%s", s->skip_logos ? "On" : "Off"); break;
     case ITEM_LAUNCHER: snprintf(v, n, "%s", s->skip_launcher ? "On" : "Off"); break;
+    case ITEM_MULTI:  snprintf(v, n, "%s", s->local_multiplayer ? "On" : "Off"); break;
+    case ITEM_ASSIGN: snprintf(v, n, "%s", mdr_players_assigned() ? "Set" : "Auto"); break;
     case ITEM_VSYNC:  snprintf(v, n, "%s", s->vsync == MDR_VSYNC_OFF ? "Off" : s->vsync == MDR_VSYNC_FAST ? "Fast" : "On"); break;
     case ITEM_RATE:   snprintf(v, n, "%s", s->fps30 ? "30" : "60"); break;
     case ITEM_ABOUT: {
@@ -1050,6 +1125,8 @@ static const char *label_of(int item)
     case ITEM_LEVELS: return "Unlock levels";
     case ITEM_LOGOS:  return "Skip logos";
     case ITEM_LAUNCHER: return "Skip launcher";
+    case ITEM_MULTI:  return "Local multiplayer";
+    case ITEM_ASSIGN: return "Assign players";
     case ITEM_VSYNC:  return "VSync";
     case ITEM_RATE:   return "Frame rate";
     case ITEM_TOUCH:  return "Touch buttons";
@@ -1110,6 +1187,8 @@ static const char *help_of(int item)
     case ITEM_LEVELS: return "Every level to choose. Save kept.";
     case ITEM_LOGOS:  return "Skips the Eidos and Crystal Dynamics logos at boot.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
+    case ITEM_MULTI:  return "Off: every pad plays player 1.";
+    case ITEM_ASSIGN: return "Each player presses. Left: auto.";
     case ITEM_VSYNC:  return "Fast/Off: more fps. Off tears.";
     case ITEM_RATE:   return "60 is default.";
     case ITEM_TOUCH:  return "Auto hides them while a controller is connected.";
@@ -1169,7 +1248,7 @@ static const char *help_of(int item)
     case ITEM_GO_DISPLAY:  return "Resolution, aspect, window.";
     case ITEM_GO_PICTURE:  return "CRT look, brightness, color.";
     case ITEM_GO_SOUND:    return "Volume, stereo or 5.1.";
-    case ITEM_GO_GAMEPLAY: return "Skip logos, launcher.";
+    case ITEM_GO_GAMEPLAY: return "Logos, launcher, players.";
     case ITEM_GO_ADVANCED: return "Frame generation and more.";
     case ITEM_GO_TOUCH:    return "On-screen buttons: when, size.";
     case ITEM_GO_CHEATS:   return "Unlock characters and levels.";
@@ -1255,6 +1334,12 @@ static void draw_menu(void)
                                    : launcher ? "A select   </> change" : "A select   </> change   B close");
 }
 
+void mdr_overlay_save_bmp(const char *path)
+{
+    if (image && !SDL_SaveBMP(image, path))
+        SDL_Log("overlay: cannot save %s: %s", path, SDL_GetError());
+}
+
 SDL_Surface *mdr_overlay_image(bool *changed)
 {
     take_picked_dll();      /* the launcher draws the menu but counts no game frames */
@@ -1290,7 +1375,9 @@ SDL_Surface *mdr_overlay_image(bool *changed)
         return image;
     SDL_SetRenderDrawColor(painter, 0, 0, 0, 0);
     SDL_RenderClear(painter);
-    if (open_ && controls)
+    if (open_ && mdr_players_assigning() >= 0)
+        draw_assign();
+    else if (open_ && controls)
         draw_controls();
     else if (open_)
         draw_menu();

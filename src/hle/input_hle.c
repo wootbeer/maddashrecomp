@@ -34,6 +34,7 @@
 #endif
 
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define ARG(n)      MEM32(g_esp + 4 + 4 * (n))
@@ -94,7 +95,13 @@ typedef struct pad_state {
     int16_t  thumb[4];      /* LX, LY, RX, RY; up is positive, as on Xbox */
 } pad_state;
 
-static SDL_Gamepad *pads[PORTS];
+#define MAX_PADS 8
+static SDL_Gamepad *pads[MAX_PADS];  /* every open controller, in the order they came */
+/* Each port's controllers and whether it has the keyboard and mouse
+ * (route_ports, on the game thread). */
+static SDL_Gamepad *port_pads[PORTS][MAX_PADS];
+static int port_npads[PORTS];
+static int kb_port;                 /* -1: the keyboard plays nobody */
 static uint32_t packet[PORTS];
 static pad_state last[PORTS];
 static uint32_t records[PORTS];     /* guest VA of each port's device record */
@@ -112,39 +119,96 @@ static void input_init(void)
         SDL_Log("input: gamepads unavailable: %s", SDL_GetError());
 }
 
-/* Open gamepads that appeared and forget ones that went away. */
+/* Which controllers and whether the keyboard play each port:
+ *   Local multiplayer off: the keyboard and every controller, player 1.
+ *   On, players not assigned: the keyboard and the first controller
+ *     player 1, the next ones players 2-4.
+ *   On and assigned (the menu's Assign players): each player's device; a
+ *     controller from an earlier run is found by its kind (GUID), the
+ *     first one free of that kind. */
+static void route_ports(void)
+{
+    bool used[MAX_PADS] = { false };
+    int n = 0;
+
+    SDL_zeroa(port_npads);
+    kb_port = 0;
+    if (!mdr_settings_get()->local_multiplayer) {
+        for (int i = 0; i < MAX_PADS; i++)
+            if (pads[i])
+                port_pads[0][port_npads[0]++] = pads[i];
+        return;
+    }
+    if (!mdr_players_assigned()) {
+        for (int i = 0; i < MAX_PADS; i++)
+            if (pads[i] && n < PORTS) {
+                port_pads[n][0] = pads[i];
+                port_npads[n++] = 1;
+            }
+        return;
+    }
+    kb_port = -1;
+    for (int p = 0; p < PORTS; p++) {
+        mdr_player_dev d;
+        mdr_player_device(p, &d);
+        if (d.kind == MDR_DEV_KEYBOARD && kb_port < 0)
+            kb_port = p;
+        if (d.kind != MDR_DEV_PAD)
+            continue;
+        /* this run's controller first, then one of the same kind */
+        for (int pass = 0; pass < 2 && !port_npads[p]; pass++)
+            for (int i = 0; i < MAX_PADS && !port_npads[p]; i++) {
+                char guid[33];
+                if (!pads[i] || used[i])
+                    continue;
+                if (pass == 0 && (!d.id || SDL_GetGamepadID(pads[i]) != d.id))
+                    continue;
+                SDL_GUIDToString(SDL_GetGamepadGUIDForID(SDL_GetGamepadID(pads[i])), guid, sizeof guid);
+                if (pass == 1 && strcmp(guid, d.guid) != 0)
+                    continue;
+                used[i] = true;
+                port_pads[p][0] = pads[i];
+                port_npads[p] = 1;
+            }
+    }
+}
+
+/* Open gamepads that appeared, forget ones that went away, and give each
+ * port its devices. */
 static void refresh_pads(void)
 {
     SDL_JoystickID *ids;
     int count = 0;
 
     input_init();
-    for (int p = 0; p < PORTS; p++)
-        if (pads[p] && !SDL_GamepadConnected(pads[p])) {
-            SDL_CloseGamepad(pads[p]);
-            pads[p] = NULL;
+    for (int i = 0; i < MAX_PADS; i++)
+        if (pads[i] && !SDL_GamepadConnected(pads[i])) {
+            SDL_CloseGamepad(pads[i]);
+            pads[i] = NULL;
         }
     ids = SDL_GetGamepads(&count);
     for (int i = 0; ids && i < count; i++) {
         bool open = false;
-        for (int p = 0; p < PORTS; p++)
+        for (int p = 0; p < MAX_PADS; p++)
             if (pads[p] && SDL_GetGamepadID(pads[p]) == ids[i])
                 open = true;
-        for (int p = 0; !open && p < PORTS; p++)
+        for (int p = 0; !open && p < MAX_PADS; p++)
             if (!pads[p]) {
                 pads[p] = SDL_OpenGamepad(ids[i]);
                 if (pads[p])
-                    SDL_Log("input: %s on port %d", SDL_GetGamepadName(pads[p]), p + 1);
+                    SDL_Log("input: %s connected", SDL_GetGamepadName(pads[p]));
                 open = true;
             }
     }
     SDL_free(ids);
+    route_ports();
 }
 
 /* MDR_INPUT_SCRIPT (below): ports 2-4 it presses on count as connected. */
 static void load_script(void);
 static int script_len;
 static uint32_t script_ports;
+static bool script_keys;        /* it has menu keys */
 
 static uint32_t connected_mask(void)
 {
@@ -152,9 +216,9 @@ static uint32_t connected_mask(void)
 
     if (script_len < 0)
         load_script();
-    mask = 1u | script_ports;     /* port 0: keyboard and mouse at least */
+    mask = 1u | script_ports;     /* port 0 always: the game's player 1 */
     for (int p = 1; p < PORTS; p++)
-        if (pads[p])
+        if (port_npads[p] || kb_port == p)
             mask |= 1u << p;
     return mask;
 }
@@ -164,9 +228,11 @@ static uint32_t connected_mask(void)
  * buttons a b x y black white lt rt start back up down left right). E.g.
  * "2700:start:6,2760:a:6" presses Start, then A a second later. A port
  * number before the button presses it on that port, which then counts as
- * connected: "6000:2a:6" is player 2's A. */
+ * connected: "6000:2a:6" is player 2's A. Menu keys go to the window as
+ * key events, for the options menu: kf1 kup kdown kleft kright kenter kesc,
+ * timed in milliseconds from the first frame shown ("3000:kf1:50"). */
 #define SCRIPT_MAX 32
-static struct { uint64_t at, len; int port; char button[8]; } script[SCRIPT_MAX];
+static struct { uint64_t at, len; int port; char button[8]; bool down, up; } script[SCRIPT_MAX];
 static int script_len = -1;
 
 uint64_t mdr_gfx_frame_count(void);
@@ -181,6 +247,8 @@ static void load_script(void)
         int port = 0;
         if (SDL_sscanf(v, "%llu:%7[a-z0-9]:%llu", &at, button, &len) != 3)
             break;
+        if (button[0] == 'k')
+            script_keys = true;
         if (button[0] >= '1' && button[0] <= '4') {
             port = button[0] - '1';
             SDL_memmove(button, button + 1, sizeof button - 1);
@@ -255,6 +323,58 @@ static void skip_logos(pad_state *s)
         s->analog[AB_A] = 255;
 }
 
+/* The script's menu keys (k...), timed in milliseconds from the script's
+ * start: the menu holds the game, and its frames, while it is open. Main
+ * thread, once a shown frame (renderer.c). With MDR_SCREENSHOT, the menu's
+ * image is saved there 300 ms after each key (menu_<ms>.bmp). */
+void mdr_input_script_keys(void)
+{
+    static Uint64 t0, shot_at;
+    Uint64 ms;
+
+    if (script_len <= 0 || !script_keys)
+        return;
+    if (!t0)
+        t0 = SDL_GetTicks();
+    ms = SDL_GetTicks() - t0;
+    if (shot_at && ms >= shot_at) {
+        const char *dir = SDL_getenv("MDR_SCREENSHOT");
+        char path[1024];
+        shot_at = 0;
+        if (dir) {
+            SDL_snprintf(path, sizeof path, "%s/menu_%06llu.bmp", dir, (unsigned long long)ms);
+            mdr_overlay_save_bmp(path);
+        }
+    }
+    for (int i = 0; i < script_len; i++) {
+        static const struct { const char *name; SDL_Keycode key; SDL_Scancode sc; } keys[] = {
+            { "kf1", SDLK_F1, SDL_SCANCODE_F1 }, { "kup", SDLK_UP, SDL_SCANCODE_UP },
+            { "kdown", SDLK_DOWN, SDL_SCANCODE_DOWN }, { "kleft", SDLK_LEFT, SDL_SCANCODE_LEFT },
+            { "kright", SDLK_RIGHT, SDL_SCANCODE_RIGHT }, { "kenter", SDLK_RETURN, SDL_SCANCODE_RETURN },
+            { "kesc", SDLK_ESCAPE, SDL_SCANCODE_ESCAPE },
+        };
+        for (size_t j = 0; j < SDL_arraysize(keys); j++) {
+            SDL_Event ev;
+            bool down = !script[i].down && ms >= script[i].at;
+            bool up = script[i].down && !script[i].up && ms >= script[i].at + script[i].len;
+            if (SDL_strcmp(keys[j].name, script[i].button) != 0 || (!down && !up))
+                continue;
+            SDL_zero(ev);
+            ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            ev.key.key = keys[j].key;
+            ev.key.scancode = keys[j].sc;
+            ev.key.down = down;
+            SDL_PushEvent(&ev);
+            if (down)
+                script[i].down = true;
+            else {
+                script[i].up = true;
+                shot_at = ms + 300;
+            }
+        }
+    }
+}
+
 static int16_t axis_from_keys(const bool *k, SDL_Scancode neg, SDL_Scancode pos)
 {
     return (int16_t)((k[pos] ? 32767 : 0) - (k[neg] ? 32767 : 0));
@@ -265,9 +385,23 @@ static int16_t clamp16(int v)
     return (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
 }
 
+/* The stick of the controllers on a port that is pushed furthest. */
+static int16_t port_axis(int port, SDL_GamepadAxis axis, bool flip)
+{
+    int best = 0;
+    for (int i = 0; i < port_npads[port]; i++) {
+        int v = SDL_GetGamepadAxis(port_pads[port][i], axis);
+        if (flip)
+            v = -v;
+        if (abs(v) > abs(best))
+            best = v;
+    }
+    return clamp16(best);
+}
+
 static void read_port(int port, pad_state *s)
 {
-    SDL_Gamepad *g = pads[port];
+    const bool kb = port == kb_port;
 
     memset(s, 0, sizeof *s);
     {   /* The Xbox buttons, from their bindings (input_map.c): the
@@ -281,13 +415,15 @@ static void read_port(int port, pad_state *s)
             [MDR_IN_LEFT] = { XB_DPAD_LEFT, -1 }, [MDR_IN_RIGHT] = { XB_DPAD_RIGHT, -1 },
             [MDR_IN_LTHUMB] = { XB_LTHUMB, -1 }, [MDR_IN_RTHUMB] = { XB_RTHUMB, -1 },
         };
-        const mdr_binding *bind = mdr_input_bindings();
-        const bool *k = port == 0 ? SDL_GetKeyboardState(NULL) : NULL;
+        const mdr_binding *bind = mdr_input_bindings_for(port);
+        const bool *k = kb ? SDL_GetKeyboardState(NULL) : NULL;
         /* With Alt held, Enter is the fullscreen toggle (renderer.c), not a button. */
         bool alt = (SDL_GetModState() & SDL_KMOD_ALT) != 0;
         SDL_MouseButtonFlags mb = k ? mdr_mouse_buttons() : 0;
         for (int i = 0; i < MDR_IN_COUNT; i++) {
-            int level = mdr_input_pad_level(g, bind[i].pad);
+            int level = 0;
+            for (int j = 0; j < port_npads[port]; j++)
+                level = SDL_max(level, mdr_input_pad_level(port_pads[port][j], bind[i].pad));
             if (bind[i].mouse && (mb & SDL_BUTTON_MASK(bind[i].mouse)))
                 level = 255;
             if (k && bind[i].key != SDL_SCANCODE_UNKNOWN && k[bind[i].key] &&
@@ -301,16 +437,13 @@ static void read_port(int port, pad_state *s)
             }
         }
     }
-    if (g) {
-        /* SDL's Y axes grow downward, Xbox's upward. Negating -32768 would
-         * overflow, so clamp. */
-        s->thumb[0] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
-        s->thumb[1] = clamp16(-(int)SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY));
-        s->thumb[2] = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX);
-        s->thumb[3] = clamp16(-(int)SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY));
-    }
+    /* SDL's Y axes grow downward, Xbox's upward (clamped: -(-32768)). */
+    s->thumb[0] = port_axis(port, SDL_GAMEPAD_AXIS_LEFTX, false);
+    s->thumb[1] = port_axis(port, SDL_GAMEPAD_AXIS_LEFTY, true);
+    s->thumb[2] = port_axis(port, SDL_GAMEPAD_AXIS_RIGHTX, false);
+    s->thumb[3] = port_axis(port, SDL_GAMEPAD_AXIS_RIGHTY, true);
 
-    if (port == 0) {
+    if (kb) {
         const bool *k = SDL_GetKeyboardState(NULL);
         int16_t lx, ly, rx, ry;
 
@@ -334,6 +467,8 @@ static void read_port(int port, pad_state *s)
         }
         if (rx) s->thumb[2] = rx;
         if (ry) s->thumb[3] = ry;
+    }
+    if (port == 0) {
 #ifdef __ANDROID__
         /* The on-screen controls, as the first controller too (src/android/). */
         mdr_touch_add(&s->buttons, s->analog, s->thumb);

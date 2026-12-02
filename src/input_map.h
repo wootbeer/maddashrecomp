@@ -28,9 +28,13 @@ typedef struct mdr_binding {
     int          mouse;     /* SDL_BUTTON_LEFT..X2, 0: none */
 } mdr_binding;
 
-mdr_binding *mdr_input_bindings(void);          /* MDR_IN_COUNT of them */
+#define MDR_PLAYERS 4
+
+mdr_binding *mdr_input_bindings(void);          /* player 1's: MDR_IN_COUNT of them */
+mdr_binding *mdr_input_bindings_for(int player);   /* player 0-3's */
 const char *mdr_input_button_name(int b);       /* "A", "Start", ... */
-void mdr_input_reset(void);                     /* the defaults */
+void mdr_input_reset(void);                     /* the defaults, every player */
+void mdr_input_reset_player(int player);
 /* How far a binding's controller input is pressed, 0..255 (triggers are
  * analog, buttons 0 or 255); 0 without a controller. */
 int mdr_input_pad_level(SDL_Gamepad *g, int pad);
@@ -47,8 +51,33 @@ void mdr_mouse_take(float *dx, float *dy);
 void mdr_mouse_set_captured(bool on);
 SDL_MouseButtonFlags mdr_mouse_buttons(void);    /* none while not captured */
 
+/* Local multiplayer (Gameplay > Local multiplayer, src/hle/input_hle.c):
+ * which device plays each player. Assigned in the menu (Assign players):
+ * each player in turn presses a button on their controller, or a key for
+ * the keyboard and mouse. Unassigned: the keyboard and the first controller
+ * play player 1, further controllers players 2-4 in the order they came. */
+enum { MDR_DEV_NONE, MDR_DEV_KEYBOARD, MDR_DEV_PAD };
+typedef struct mdr_player_dev {
+    int            kind;        /* MDR_DEV_* */
+    SDL_JoystickID id;          /* the controller this run (0: find it by guid) */
+    char           guid[33];    /* SDL's GUID string: the kind of controller */
+    char           name[40];
+} mdr_player_dev;
+
+bool mdr_players_assigned(void);
+void mdr_player_device(int player, mdr_player_dev *out);
+void mdr_players_auto(void);                    /* back to the automatic order */
+/* Assigning (main thread): start, then each event; the next player to
+ * assign, or -1 once done (all four, Escape or F1, or an assigned device
+ * pressed again). True: the event was taken. */
+void mdr_players_assign_start(void);
+int mdr_players_assigning(void);
+bool mdr_players_assign_event(const SDL_Event *ev);
+
 /* Settings file lines (config.c): key_<button>=<key name>,
- * pad_<button>=<controller input name>. */
+ * pad_<button>=<controller input name>, mouse_<button>=..., player 1's; the
+ * same with p2_ .. p4_ for the others; player1..4=keyboard|pad:<guid>:<name>
+ * once assigned. */
 bool mdr_input_load_line(const char *name, const char *value);
 size_t mdr_input_save(char *out, size_t cap);
 

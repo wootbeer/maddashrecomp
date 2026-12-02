@@ -36,6 +36,8 @@ bool mdr_overlay_visible(void);
 /* The overlay image, redrawn if it changed; *changed says whether it did.
  * NULL when nothing is visible. */
 SDL_Surface *mdr_overlay_image(bool *changed);
+/* The menu's last drawn image to a BMP (headless tests: MDR_INPUT_SCRIPT). */
+void mdr_overlay_save_bmp(const char *path);
 
 /* Input for the game, from the input layer: true means hand the game an idle
  * pad. Blocks while the menu is open and, after it closes, until every key and

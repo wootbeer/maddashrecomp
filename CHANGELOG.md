@@ -20,8 +20,11 @@ What the original game on the Xbox does not have:
 - Picture: brightness, contrast, gamma, saturation, a CRT look, TV
   softening, bloom.
 - Sound: stereo, headphones (the Xbox's HRTF filters) or 5.1, master volume.
-- Controls: keyboard and mouse, every button and key rebindable; the menus
-  work with the mouse.
+- Controls: keyboard and mouse, every button and key rebindable for each
+  player; the menus work with the mouse.
+- Local multiplayer on the PC: up to 4 controllers, the keyboard as one of
+  them; Assign players picks who is player 1-4 (Gameplay page). Off, every
+  controller plays player 1.
 - Cheats: unlock every character, and every level in versus and the story,
   without changing the save.
 - Skip the Eidos and Crystal Dynamics logos at boot (on by default), skip

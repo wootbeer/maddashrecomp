@@ -250,6 +250,8 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
             settings.skip_logos = SDL_atoi(value) != 0;
         else if (strcmp(line, "skip_launcher") == 0)
             settings.skip_launcher = SDL_atoi(value) != 0;
+        else if (strcmp(line, "local_multiplayer") == 0)
+            settings.local_multiplayer = SDL_atoi(value) != 0;
         else if (strcmp(line, "touch_buttons") == 0)
             settings.touch_buttons = strcmp(value, "always") == 0 ? MDR_TOUCH_ALWAYS
                                    : strcmp(value, "off") == 0 ? MDR_TOUCH_OFF : MDR_TOUCH_AUTO;
@@ -320,6 +322,7 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  "unlock_levels=%d\n"
                  "skip_logos=%d\n"
                  "skip_launcher=%d\n"
+                 "local_multiplayer=%d\n"
                  "touch_buttons=%s\n"
                  "touch_size=%d\n"
                  "touch_opacity=%d\n"
@@ -347,7 +350,7 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  settings.fps30 ? 30 : 60,
                  settings.shadow_original ? "low" : "high",
                  settings.win_x, settings.win_y, settings.win_w, settings.win_h, settings.win_maximized,
-                 settings.mouse_aim, settings.mouse_speed, settings.unlock_characters, settings.unlock_levels, settings.skip_logos, settings.skip_launcher,
+                 settings.mouse_aim, settings.mouse_speed, settings.unlock_characters, settings.unlock_levels, settings.skip_logos, settings.skip_launcher, settings.local_multiplayer,
                  settings.touch_buttons == MDR_TOUCH_ALWAYS ? "always" : settings.touch_buttons == MDR_TOUCH_OFF ? "off" : "auto",
                  settings.touch_size, settings.touch_opacity, settings.gpu_driver, settings.depth_reversed,
                  settings.picture_crt, settings.pic_brightness, settings.pic_contrast, settings.pic_gamma,
@@ -359,7 +362,7 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
     return n + (int)mdr_input_save(text + n, cap - (size_t)n);
 }
 
-#define CONFIG_TEXT (2 * MDR_PATH_MAX + 8192)
+#define CONFIG_TEXT (2 * MDR_PATH_MAX + 16384)   /* four players' bindings: ~5 KB */
 
 /* Settings from the command line (mdr_settings_set): this run's only. Each
  * keeps its line in the file as it was and as the command line made it; a
