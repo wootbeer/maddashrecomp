@@ -62,11 +62,11 @@ comment just above the function.
 
 ## Porting from Orta Recomp
 
-`src/hle/d3d_hle.c` (growing) and `src/hle/dsound_hle.c` are Mad Dash's,
-re-addressed. The rest of Orta's hooks wait in `src/hle/orta/` (`d3d_hle.c`,
-`input_hle.c`, `wait_trace.c`; its `dsound_hle.c` for reference), **still at Orta's addresses (XDK 4928)**,
-not built and not scanned for overrides. Mad Dash is XDK 3936 (D3D8 3925, DSOUND 3936, XAPI 3911):
-every `sub_XXXXXXXX`, `_gen`, `_enter` and every data address there
+`src/hle/` (Direct3D, DirectSound, input) is Orta's, re-addressed for Mad
+Dash. Anything more taken from Orta Recomp (wootbeer/ortarecomp, e.g. its
+wait trace) is **at Orta's addresses (XDK 4928)**; Mad Dash is XDK 3936
+(D3D8 3925, DSOUND 3936, XAPI 3911): every `sub_XXXXXXXX`, `_gen`,
+`_enter` and every data address there
 (`D3D__RenderState`, `D3D__pDevice`, back-buffer surfaces, texture slots,
 `RS_ENCODE`, `PROG_VA(...)`) must be re-found in Mad Dash and the
 render-state indices re-derived from Mad Dash's own setters, never from
@@ -75,7 +75,8 @@ argument use in Mad Dash's own code. Sources of names, all read locally:
 Cxbx-Reloaded's XbSymbolDatabase CLI run on the player's own XBE (XDK
 symbols), `tools/xbe_match.py` against Orta's or JSRF's XBE, disassembly.
 Mad Dash's symbol list is `build/xdk_symbols.txt` (the owner's
-XbSymbolDatabase output; never committed). Mad Dash's renderer writes some
+XbSymbolDatabase output; never committed); `docs/archive/hle-port.md` is
+how the port was done. Mad Dash's renderer writes some
 NV2A methods into the push buffer itself (`docs/maddash-facts.md`).
 
 Mad Dash uses **Bink** for movies (BINK* sections), not CRI/Sofdec: Orta's
@@ -95,4 +96,4 @@ Mad Dash uses **Bink** for movies (BINK* sections), not CRI/Sofdec: Orta's
 - `tools/check_menu_text.py`: run after changing menu labels, values or help
 - `external/xboxrecomp`, `external/SDL`: pinned submodules
 
-The owner tests on Windows (`C:\dev\maddashrecomp`, PowerShell).
+The owner tests on Windows (PowerShell, a Developer shell for the build).

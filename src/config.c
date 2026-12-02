@@ -26,7 +26,7 @@ char mdr_log_file[MDR_PATH_MAX];
 static mdr_settings settings = { .render_scale2 = 2, .msaa = 1, .aspect = MDR_ASPECT_4_3, .fit = MDR_FIT_BARS,
                                   .master_volume = 100, .gpu_vertex = true, .gpu_fixed = true,
                                   .lsfg_multiplier = 1, .anisotropy = 1, .mouse_aim = true, .mouse_speed = 100,
-                                  .skip_logos = true, .rumble = 100, .touch_size = 100, .touch_opacity = 30, .hrtf = true, .depth_reversed = MDR_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
+                                  .skip_logos = true, .touch_size = 100, .touch_opacity = 30, .hrtf = true, .depth_reversed = MDR_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
                                   .pic_gamma = 100, .pic_saturation = 100 };
 
 mdr_settings *mdr_settings_get(void)
@@ -242,8 +242,6 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
             settings.mouse_aim = SDL_atoi(value) != 0;
         else if (strcmp(line, "mouse_speed") == 0)
             settings.mouse_speed = clamp_int(SDL_atoi(value), 10, 400);
-        else if (strcmp(line, "unlock_box") == 0)
-            settings.unlock_box = SDL_atoi(value) != 0;
         else if (strcmp(line, "unlock_characters") == 0)
             settings.unlock_characters = SDL_atoi(value) != 0;
         else if (strcmp(line, "unlock_levels") == 0)
@@ -252,8 +250,6 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
             settings.skip_logos = SDL_atoi(value) != 0;
         else if (strcmp(line, "skip_launcher") == 0)
             settings.skip_launcher = SDL_atoi(value) != 0;
-        else if (strcmp(line, "rumble") == 0)
-            settings.rumble = clamp_int(SDL_atoi(value), 0, 100);
         else if (strcmp(line, "touch_buttons") == 0)
             settings.touch_buttons = strcmp(value, "always") == 0 ? MDR_TOUCH_ALWAYS
                                    : strcmp(value, "off") == 0 ? MDR_TOUCH_OFF : MDR_TOUCH_AUTO;
@@ -280,8 +276,6 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
                                : strcmp(value, "surround") == 0 ? MDR_AUDIO_SURROUND : MDR_AUDIO_STEREO;
         else if (strcmp(line, "audio_hrtf") == 0)
             settings.hrtf = SDL_atoi(value) != 0;
-        else if (strcmp(line, "save_slot") == 0)
-            ;       /* Orta's launcher save files; Mad Dash keeps several saves itself */
         else
             return false;
     }
@@ -322,12 +316,10 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  "window_maximized=%d\n"
                  "mouse_aim=%d\n"
                  "mouse_speed=%d\n"
-                 "unlock_box=%d\n"
                  "unlock_characters=%d\n"
                  "unlock_levels=%d\n"
                  "skip_logos=%d\n"
                  "skip_launcher=%d\n"
-                 "rumble=%d\n"
                  "touch_buttons=%s\n"
                  "touch_size=%d\n"
                  "touch_opacity=%d\n"
@@ -355,7 +347,7 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  settings.fps30 ? 30 : 60,
                  settings.shadow_original ? "low" : "high",
                  settings.win_x, settings.win_y, settings.win_w, settings.win_h, settings.win_maximized,
-                 settings.mouse_aim, settings.mouse_speed, settings.unlock_box, settings.unlock_characters, settings.unlock_levels, settings.skip_logos, settings.skip_launcher, settings.rumble,
+                 settings.mouse_aim, settings.mouse_speed, settings.unlock_characters, settings.unlock_levels, settings.skip_logos, settings.skip_launcher,
                  settings.touch_buttons == MDR_TOUCH_ALWAYS ? "always" : settings.touch_buttons == MDR_TOUCH_OFF ? "off" : "auto",
                  settings.touch_size, settings.touch_opacity, settings.gpu_driver, settings.depth_reversed,
                  settings.picture_crt, settings.pic_brightness, settings.pic_contrast, settings.pic_gamma,

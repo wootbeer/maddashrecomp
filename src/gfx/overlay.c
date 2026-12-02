@@ -40,8 +40,8 @@ static bool mdr_gfx_lsfg_active(void) { return false; }
 #include "android/android_gpu.h"
 #endif
 
-enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_MOVIES, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_SHADOWS, ITEM_VOLUME,
-       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_BOX, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_RUMBLE, ITEM_3D, ITEM_HRTF,
+enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_VOLUME,
+       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_3D, ITEM_HRTF,
        ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_LEVELS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
@@ -88,15 +88,9 @@ static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_
 static const int picture_items[] = { ITEM_PIC_LOOK, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT,
                                      ITEM_PIC_RESET, ITEM_BACK };
 static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_BACK };
-/* Orta's ITEM_BOX (Pandora's Box unlocks) is out of the list (Mad Dash's
- * unlocks are on the Cheats page);
- * ITEM_RUMBLE too: Mad Dash never sets a controller's motors (no
- * XInputSetState call; XbSymbolDatabase finds XInputOpen, GetState and
- * Close in its XBE, not SetState). ITEM_MOVIES (framing a movie marked by
- * mdr_gfx_mark_movie, which Orta's CRI hooks called; Mad Dash's Bink
- * movies are not marked) and ITEM_SHADOWS (shadow maps at the game's size;
- * Mad Dash's shadows are stencil volumes) do nothing here: out of the
- * display lists. */
+/* Not offered: vibration (Mad Dash never calls XInputSetState), a movie
+ * framing choice (its Bink movies are not marked for the renderer) and
+ * shadow-map size (its shadows are stencil volumes). */
 static const int gameplay_items[] = { ITEM_LOGOS, ITEM_LAUNCHER, ITEM_BACK };
 /* Cheats: changes to what the game allows, none of them saved into the
  * game's own save (src/guest/unlocks.c). */
@@ -364,8 +358,8 @@ static bool item_inactive(int item)
         return false;
 #endif
     switch (item) {
-    case ITEM_SCALE: case ITEM_ANISO: case ITEM_ASPECT: case ITEM_HUD: case ITEM_MOVIES:
-    case ITEM_SHADOWS: case ITEM_VSH: case ITEM_FVF: case ITEM_INTERP: case ITEM_BOX: case ITEM_RATE:
+    case ITEM_SCALE: case ITEM_ANISO: case ITEM_ASPECT: case ITEM_HUD:
+    case ITEM_VSH: case ITEM_FVF: case ITEM_INTERP: case ITEM_RATE:
     case ITEM_LOGOS:
         return true;
     default:
@@ -405,19 +399,15 @@ static void change(int dir)
     }
     case ITEM_ASPECT: s->aspect = (s->aspect + MDR_ASPECT_COUNT + dir) % MDR_ASPECT_COUNT; break;
     case ITEM_FIT:    s->fit = (s->fit + MDR_FIT_COUNT + dir) % MDR_FIT_COUNT; break;
-    case ITEM_MOVIES: s->movie_fit = (s->movie_fit + MDR_MOVIE_COUNT + dir) % MDR_MOVIE_COUNT; break;
     case ITEM_HUD:    s->hud_edges = !s->hud_edges; break;
     case ITEM_SOFT:   s->soft_filter = !s->soft_filter; break;
     case ITEM_VOLUME: s->master_volume = SDL_clamp(s->master_volume + 5 * dir, 0, 100); break;
-    case ITEM_BOX:    s->unlock_box = !s->unlock_box; break;
     case ITEM_CHARS:  s->unlock_characters = !s->unlock_characters; break;
     case ITEM_LEVELS: s->unlock_levels = !s->unlock_levels; break;
     case ITEM_LOGOS:  s->skip_logos = !s->skip_logos; break;
     case ITEM_LAUNCHER: s->skip_launcher = !s->skip_launcher; break;
     case ITEM_VSYNC:  s->vsync = (s->vsync + (dir < 0 ? 2 : 1)) % 3; break;
-    case ITEM_SHADOWS: s->shadow_original = !s->shadow_original; break;
     case ITEM_RATE:   s->fps30 = !s->fps30; break;
-    case ITEM_RUMBLE: s->rumble = SDL_clamp((s->rumble + 10 * dir) / 10 * 10, 0, 100); break;
     case ITEM_TOUCH:  s->touch_buttons = (s->touch_buttons + MDR_TOUCH_COUNT + dir) % MDR_TOUCH_COUNT; break;
     case ITEM_TOUCH_SIZE: s->touch_size = SDL_clamp(s->touch_size + 10 * dir, 90, 130); break;
     case ITEM_TOUCH_ALPHA: s->touch_opacity = SDL_clamp(s->touch_opacity + 5 * dir, 10, 100); break;
@@ -959,11 +949,6 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_ASPECT: snprintf(v, n, "%s", aspects[s->aspect]); break;
     case ITEM_FIT:    snprintf(v, n, "%s", fits[s->fit]); break;
     case ITEM_HUD:    snprintf(v, n, "%s", s->hud_edges ? "Edges" : "Centered"); break;
-    case ITEM_MOVIES: {
-        static const char *mfits[MDR_MOVIE_COUNT] = { "Original", "Bars", "Stretch", "Zoom" };
-        snprintf(v, n, "%s", mfits[s->movie_fit]);
-        break;
-    }
     case ITEM_SOFT:   snprintf(v, n, "%s", s->soft_filter ? "On" : "Off"); break;
     case ITEM_FPS:    snprintf(v, n, "%s", s->show_fps ? "On" : "Off"); break;
     case ITEM_FULLSCREEN: snprintf(v, n, "%s", s->fullscreen ? "On" : "Off"); break;
@@ -979,13 +964,11 @@ static float value_of(int item, char *v, size_t n)
     case ITEM_PIC_GAMMA:    snprintf(v, n, "%d.%02d", s->pic_gamma / 100, s->pic_gamma % 100);
                             return (s->pic_gamma - 50) / 150.0f;
     case ITEM_PIC_SAT:      snprintf(v, n, "%d%%", s->pic_saturation); return s->pic_saturation / 200.0f;
-    case ITEM_BOX:    snprintf(v, n, "%s", s->unlock_box ? "All open" : "Normal"); break;
     case ITEM_CHARS:  snprintf(v, n, "%s", s->unlock_characters ? "On" : "Off"); break;
     case ITEM_LEVELS: snprintf(v, n, "%s", s->unlock_levels ? "On" : "Off"); break;
     case ITEM_LOGOS:  snprintf(v, n, "%s", s->skip_logos ? "On" : "Off"); break;
     case ITEM_LAUNCHER: snprintf(v, n, "%s", s->skip_launcher ? "On" : "Off"); break;
     case ITEM_VSYNC:  snprintf(v, n, "%s", s->vsync == MDR_VSYNC_OFF ? "Off" : s->vsync == MDR_VSYNC_FAST ? "Fast" : "On"); break;
-    case ITEM_SHADOWS: snprintf(v, n, "%s", s->shadow_original ? "Low" : "High"); break;
     case ITEM_RATE:   snprintf(v, n, "%s", s->fps30 ? "30" : "60"); break;
     case ITEM_ABOUT: {
         const char *ver = SDL_GetAppMetadataProperty(SDL_PROP_APP_METADATA_VERSION_STRING);
@@ -998,12 +981,6 @@ static float value_of(int item, char *v, size_t n)
         break;
     case ITEM_TOUCH_SIZE:  snprintf(v, n, "%d%%", s->touch_size); return (s->touch_size - 90) / 40.0f;
     case ITEM_TOUCH_ALPHA: snprintf(v, n, "%d%%", s->touch_opacity); return (s->touch_opacity - 10) / 90.0f;
-    case ITEM_RUMBLE:
-        if (s->rumble)
-            snprintf(v, n, "%d%%", s->rumble);
-        else
-            snprintf(v, n, "Off");
-        return s->rumble / 100.0f;
     case ITEM_3D: {
         static const char *outs[MDR_AUDIO_COUNT] = { "Stereo", "Headphones", "5.1" };
         snprintf(v, n, "%s", outs[s->audio_out]);
@@ -1057,7 +1034,6 @@ static const char *label_of(int item)
     case ITEM_ANISO:  return "Texture filter";
     case ITEM_ASPECT: return "Aspect ratio";
     case ITEM_FIT:    return "Fit to window";
-    case ITEM_MOVIES: return "Movies";
     case ITEM_HUD:    return "HUD";
     case ITEM_SOFT:   return "TV softening";
     case ITEM_FPS:    return "Show FPS";
@@ -1070,15 +1046,12 @@ static const char *label_of(int item)
     case ITEM_PIC_GAMMA:    return "Gamma";
     case ITEM_PIC_SAT:      return "Saturation";
     case ITEM_PIC_RESET:    return "Reset picture";
-    case ITEM_BOX:    return "Pandora's Box";
     case ITEM_CHARS:  return "Unlock characters";
     case ITEM_LEVELS: return "Unlock levels";
     case ITEM_LOGOS:  return "Skip logos";
     case ITEM_LAUNCHER: return "Skip launcher";
     case ITEM_VSYNC:  return "VSync";
-    case ITEM_SHADOWS: return "Shadows";
     case ITEM_RATE:   return "Frame rate";
-    case ITEM_RUMBLE: return "Vibration";
     case ITEM_TOUCH:  return "Touch buttons";
     case ITEM_ABOUT:  return "About";
     case ITEM_TOUCH_SIZE: return "Touch size";
@@ -1122,11 +1095,6 @@ static const char *help_of(int item)
         return mdr_widescreen_needs_restart() ? "Takes effect at the next race." : "Wider shows more to the sides.";
     case ITEM_FIT:    return "Bars, stretched or zoomed.";
     case ITEM_HUD:    return "Wide: race gauge in the corner.";
-    case ITEM_MOVIES: {
-        static const char *helps[MDR_MOVIE_COUNT] = { "As the game frames it.", "The whole film, its own shape.",
-                                                      "Film stretched to the window.", "Film fills; edges cut off." };
-        return helps[mdr_settings_get()->movie_fit];
-    }
     case ITEM_SOFT:   return "A slight TV-like blur.";
     case ITEM_FPS:    return "Frames per second, top left.";
     case ITEM_FULLSCREEN: return "Fullscreen or a window.";
@@ -1138,15 +1106,12 @@ static const char *help_of(int item)
     case ITEM_PIC_GAMMA:    return "Above 1 lifts the midtones.";
     case ITEM_PIC_SAT:      return "How strong the colors are.";
     case ITEM_PIC_RESET:    return "Back to the game's own picture.";
-    case ITEM_BOX:    return "All open: every extra unlocked.";
     case ITEM_CHARS:  return "All 15 in versus. Save kept.";
     case ITEM_LEVELS: return "Every level to choose. Save kept.";
     case ITEM_LOGOS:  return "Skips the Eidos and Crystal Dynamics logos at boot.";
     case ITEM_LAUNCHER: return "Start at once. Shift: launcher.";
     case ITEM_VSYNC:  return "Fast/Off: more fps. Off tears.";
-    case ITEM_SHADOWS: return "Low: lighter on the GPU.";
     case ITEM_RATE:   return "60 is default.";
-    case ITEM_RUMBLE: return "Controller rumble strength.";
     case ITEM_TOUCH:  return "Auto hides them while a controller is connected.";
     case ITEM_ABOUT:  return "Mad Dash Recomp by wootbeer github.com/wootbeer";
     case ITEM_TOUCH_SIZE: return "Size of the on-screen controls.";
@@ -1204,7 +1169,7 @@ static const char *help_of(int item)
     case ITEM_GO_DISPLAY:  return "Resolution, aspect, window.";
     case ITEM_GO_PICTURE:  return "CRT look, brightness, color.";
     case ITEM_GO_SOUND:    return "Volume, stereo or 5.1.";
-    case ITEM_GO_GAMEPLAY: return "Launcher, rumble.";
+    case ITEM_GO_GAMEPLAY: return "Skip logos, launcher.";
     case ITEM_GO_ADVANCED: return "Frame generation and more.";
     case ITEM_GO_TOUCH:    return "On-screen buttons: when, size.";
     case ITEM_GO_CHEATS:   return "Unlock characters and levels.";

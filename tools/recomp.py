@@ -356,16 +356,11 @@ def collect_overrides(path):
     in the generated code so ours links instead), `sub_XXXXXXXX_gen` wrappers
     and `sub_XXXXXXXX_enter` hooks. Scanning the sources themselves keeps the
     code the single source of truth for what is overridden.
-
-    src/hle/orta/ is skipped: Orta Recomp's XDK hooks, still at Orta's
-    addresses, kept there until each is re-addressed for Mad Dash.
     """
     parts = []
     src = os.path.join(ROOT, "src")
     for base, dirs, files in os.walk(src):
         dirs.sort()
-        if os.path.normpath(base) == os.path.join(src, "hle"):
-            dirs[:] = [d for d in dirs if d != "orta"]
         for name in sorted(files):
             if name.endswith(".c"):
                 with open(os.path.join(base, name), encoding="utf-8") as f:

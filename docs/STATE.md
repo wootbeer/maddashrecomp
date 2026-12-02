@@ -1,15 +1,12 @@
 # Current state
 
-v0.0.1, bring-up. The repository was set up from Orta Recomp (v0.1.15):
-launcher, game-file picker (ISO or folder), F1 menu, settings, renderer,
-mixer, crash reports, Android project and the 43 xboxrecomp patches, renamed
-for Mad Dash (`MadDashRecomp`, `maddashrecomp.ini`, `MDR_*`, `mdr_*`). The
-game recompiles, builds, plays its logo movies with sound and shows its
-title screen and its menus as on the console, and takes controller input
-(START opens Adventure, A its sign-up screen: cloud screenshots with
-`MDR_INPUT_SCRIPT`); left idle it relaunches itself into the attract demo.
-Its level loads (it relaunches its own XBE) reboot in place, in the same
-window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and the boots so far:
+v0.1.0, the first (alpha) release. The repository was set up from Orta
+Recomp (v0.1.15): launcher, game-file picker (ISO or folder), F1 menu,
+settings, renderer, mixer, crash reports, Android project and the 43
+xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
+`maddashrecomp.ini`, `MDR_*`, `mdr_*`). The game boots, plays its logos
+(skippable), its menus and races on Windows; level loads reboot in place
+(`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game:
 `docs/maddash-facts.md`.
 
 ## How it fits together
@@ -50,12 +47,9 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
   masks it keeps current); no rumble (the game calls no XInputSetState).
-- `src/hle/orta/`: Orta's originals, kept for reference (its wait trace
-  is not ported), at **Orta's addresses**: not built, not
-  scanned. `docs/hle-port.md` lists them.
 - Not carried over: Orta's pd1 (second program), CRI/Sofdec and AIX (Mad
   Dash uses Bink), Orta's game hooks (widescreen, unlocks, difficulty, intro
-  skip, launch guard), `CHANGELOG.md`.
+  skip, launch guard), its wait trace.
 
 ## Next
 

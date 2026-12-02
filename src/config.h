@@ -44,12 +44,10 @@ typedef struct mdr_settings {
     bool win_maximized;
     bool mouse_aim;         /* the mouse steers the left stick (input_hle.c) */
     int  mouse_speed;       /* 10-400 % */
-    bool unlock_box;        /* Orta Recomp's Pandora's Box option, unused in Mad Dash (not in the menu) */
     bool unlock_characters; /* Cheats: every character choosable, the save untouched (src/guest/unlocks.c) */
     bool unlock_levels;     /* Cheats: every level choosable, the save untouched (src/guest/unlocks.c) */
     bool skip_logos;        /* A pressed through the boot logos (src/guest/logos.c) */
     bool skip_launcher;     /* start the game without the launcher (src/main.c; Shift held shows it) */
-    int  rumble;            /* controller vibration strength, 0-100 % (src/hle/input_hle.c) */
     int  touch_buttons;     /* Android: MDR_TOUCH_*, when the on-screen controls show (src/android/) */
     int  touch_size;        /* Android: their size, 90-130 % (touch_controls.c) */
     int  touch_opacity;     /* Android: their opacity, 10-100 % */

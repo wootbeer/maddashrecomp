@@ -2,39 +2,138 @@
 
 You will need the game files from a licensed copy in order to play it.
 
-A native PC (and later Android) port of Mad Dash Racing, made by statically
-recompiling the Xbox game with [xboxrecomp](https://github.com/sp00nznet/xboxrecomp),
-with graphics, audio and input of its own on [SDL 3](https://libsdl.org).
-Built the same way as, and from the code of,
+A native PC port of Mad Dash Racing, made by statically recompiling the
+Xbox game with [xboxrecomp](https://github.com/sp00nznet/xboxrecomp), with
+graphics, audio and input of its own on [SDL 3](https://libsdl.org). Built
+the same way as, and from the code of,
 [Orta Recomp](https://github.com/wootbeer/ortarecomp).
 
 Unofficial, and not affiliated with the rights holders. **No game data is
 included.** You need your own copy of the game to play this.
 
-**Early bring-up.** The game recompiles and builds; it does not play yet.
+**Alpha.** The game boots, its menus work and races play, but it has not
+been played through yet: expect bugs. If something looks wrong, try with
+Frame interp. off (F1 > Advanced) and report it (below).
 
-## Planned features
+For Windows and Linux / Steam Deck (Linux is untested so far).
 
-The same launcher and F1 menu as Orta Recomp:
+## Features
 
-- Game file picker: your disc image (ISO) or an extracted game folder,
-  checked against the known USA release
-- Higher resolutions, widescreen, MSAA/FXAA, anisotropic filtering
-- Frame interpolation above 60 fps, Lossless Scaling frame generation
-- Color correction, CRT look, bloom
-- 3D sound, 5.1, reverb, master volume
-- Controllers with vibration, keyboard and mouse, rebindable; touch controls
-  on Android
-- Save slots, shader cache
+- **Higher resolutions:** render at 1x to 8x the original resolution.
+- **Widescreen:** 16:9 or 21:9 with a wider view in races, or the original
+  4:3; the menus and HUD kept in shape, the race HUD centred or out at the
+  screen's edges. Bars, stretch or zoom to fit any window or screen.
+- **Anti-aliasing:** MSAA up to 8x, or FXAA; anisotropic texture filtering
+  up to 16x.
+- **Smooth motion:** frame interpolation above 60 fps in races, for high
+  refresh rate displays (beta), or Lossless Scaling's frame generation with
+  your own copy of Lossless Scaling (experimental). On a weak PC, a steady
+  30 fps (Display > Frame rate) with the game at full speed.
+- **Color correction:** brightness, contrast, gamma and saturation, a CRT
+  look, optional TV softening, and bloom.
+- **Sound:** 3D positional audio through the Xbox's HRTF filters, on
+  stereo speakers, headphones or 5.1 surround, the game's room reverb and a
+  master volume.
+- **Controls:** controllers, keyboard and mouse, every button rebindable.
+  The menus work with the mouse too.
+- **Cheats:** unlock every character and every level (versus and story)
+  without changing your save.
+- **Extras:** skip the boot logos or the launcher, an FPS counter,
+  fullscreen (Alt+Enter), portable by default, every setting on the
+  command line.
+- **Shader cache:** shaders are built while you play the first time and
+  saved for next time.
+- **Easy setup:** point the launcher at your disc image or game folder.
+  No runtimes to install.
+- **Crash and freeze reports** written to a log, to attach to bug reports.
 
-## Game files
+## Game Files
 
-You need your own copy of **Mad Dash Racing (USA)**: the disc image, or the
-extracted game folder with its `default.xbe`.
+You need Mad Dash Racing (USA), either:
+
+- a disc image (`.iso` / `.xiso`), or
+- a folder with the extracted game (`default.xbe` and its `media` folder).
+
+default.xbe SHA-256:
+33a763e8494d386bfa25ea99ac29fff19ef813ab50a8ef569f0ab00d5b43b273
+
+On first launch, choose Game files in the launcher and pick your disc image
+or folder. A disc image is copied into the app's data folder.
+
+Settings, saves and game files are kept in the app's own folder (a
+`portable.txt` there marks it). Delete `portable.txt` to use your user
+folder instead.
+
+## Playing
+
+- F1, or Back + Start on a controller: the options menu (resolution,
+  anti-aliasing, aspect ratio, picture, sound, controls, cheats and more).
+- Alt+Enter: fullscreen.
+- Keyboard: the arrow keys and WASD, Enter is Start, Tab is Back; F1 >
+  Controls shows and changes every key and button.
+- Command line: `--boot` starts the game without the launcher, and any
+  setting can be given for that run, e.g.
+  `MadDashRecomp --boot --scale 4 --msaa 4 --aspect 16:9`.
+  `--import-iso FILE` imports a disc image without the launcher. `--help`
+  lists them all.
+- Needs a 64-bit PC with a Vulkan graphics driver: Windows 10/11, or Linux
+  / Steam Deck (glibc 2.35 or newer: Steam Deck, Ubuntu 22.04 and newer).
+  No Visual C++ runtime needed on Windows.
+
+## Frame Generation
+
+Options (F1) > Advanced > Frame gen.:  
+**Interp.** blends the game's own frames (ours), in races; menus are shown
+as drawn.  
+**LS 2x/3x/4x** uses Lossless Scaling's frame generation (LSFG 3.1) to show
+two to four pictures per game frame, 120 to 240 fps from the game's 60, so
+it wants a screen that fast. It needs your own copy of
+[Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/)'s
+`Lossless.dll`: found in Steam's default library folder, in
+`lossless_scaling` next to the settings, or chosen with the Lossless.dll
+line. **LS mode** Performance is lighter on the GPU and rougher in fast
+motion. Turning Lossless Scaling on or off takes effect at the next start.
+Experimental. Nothing from Lossless Scaling is in this repository or a
+release.
+
+## Steam Deck / Linux
+
+- Extract the `linux-x86_64` download and run `MadDashRecomp`.
+- Set up the game files once in Desktop Mode (the file picker needs it), or
+  put your disc image next to the executable before the first launch and it
+  is imported automatically.
+- Then add `MadDashRecomp` to Steam as a non-Steam game to play in Gaming
+  Mode; the launcher and the F1 menu work with the Deck's controls (View +
+  Menu opens the menu in game).
+
+## Reporting Issues
+
+Every run writes `maddashrecomp.log` to the data folder (the app's folder
+when portable, the default; otherwise `%APPDATA%\MadDashRecomp\MadDashRecomp`
+on Windows, `~/.local/share/MadDashRecomp/MadDashRecomp` on Linux and Steam
+Deck); the run before is kept as `maddashrecomp-previous.log`. After a crash
+or a freeze, attach that log (the previous one if you have started the game
+again) to your report in the GitHub Issues section, with what you were
+doing.
 
 ## Building
 
 See [BUILDING.md](BUILDING.md).
+
+## Issues and Limitations
+
+Known:
+- Alpha: tested in the menus and on some levels on Windows; not played
+  through, and not yet tested on Linux or the Steam Deck.
+- Frame interpolation can show odd frames in some scenes.
+- The first time you play a level it can be slow for a few seconds while
+  shaders build ("Building shaders" shows in the corner). After that they're
+  saved. New versions rebuild them once.
+- Switching between 4:3 and widescreen takes effect at the next race.
+- USA version only.
+
+Else:
+- Please see the "Issues" section in GitHub.
 
 ## Credits
 

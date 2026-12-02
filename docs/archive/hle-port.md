@@ -1,9 +1,9 @@
 # Re-addressing Orta Recomp's XDK hooks for Mad Dash
 
-`src/hle/orta/` holds Orta Recomp's Direct3D, DirectSound, input and wait
-hooks as Orta had them: Orta's addresses, XDK 4928. They are not compiled
-and not scanned for overrides (`tools/recomp.py` skips the folder). Each
-file goes back to `src/hle/` once every address in it is Mad Dash's.
+Archived: the porting is done, and `src/hle/orta/` (Orta Recomp's
+Direct3D, DirectSound, input and wait hooks at Orta's addresses, XDK 4928)
+was removed before the first release; Orta Recomp's repository has them.
+Kept for the method and the address lists.
 
 ## Done
 

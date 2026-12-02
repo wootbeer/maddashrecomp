@@ -11,6 +11,14 @@
 game/
 Media/
 media/
+MEDIA/
+# Files from the disc (movies, music, levels, sound banks, archives)
+*.bik
+*.str
+*.bgx
+*.erg
+*.xbx
+dsstdfx.bin
 # Anything derived from the game executable
 gen/
 gen-*/
@@ -40,6 +48,14 @@ TDATA/
 # Logs (they contain local paths and game output)
 *.log
 opened_files.txt
+# Written by the app into its data folder or the working directory:
+# pipeline and shader caches, launch data, MDR_BINK_DIFF dumps
+pipelines.bin
+launch_data.bin
+/shaders/
+bink_*.bin
+bink_regs.txt
+library.txt
 
 # ── Settings written by the app ──────────────────────────────────────────
 maddashrecomp.ini
@@ -69,7 +85,8 @@ __pycache__/
 *.pyc
 .venv/
 
-# ── Editors and OS ───────────────────────────────────────────────────────
+# ── Editors, OS, local agent settings ────────────────────────────────────
+.claude/settings.local.json
 .vs/
 .vscode/
 .idea/

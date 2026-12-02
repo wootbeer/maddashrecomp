@@ -5758,34 +5758,6 @@ static bool same_corners(const frame_data *pf, const command *pc, const frame_da
     return corners_of(pf, pc, a4) && corners_of(cf, c, b4) && memcmp(a4, b4, sizeof a4) == 0;
 }
 
-static float near_of(const frame_data *pf, const command *pc, const frame_data *cf, const command *c)
-{
-    float d = 0.0f;
-    bool same = same_corners(pf, pc, cf, c);
-    if (c->fvf >= 0 && pc->fvf >= 0) {
-        const mdr_fvf_uniforms *u = &cf->fvf_us[c->fvf], *pu = &pf->fvf_us[pc->fvf];
-        for (int i = 12; i < 16; i++)
-            d += SDL_fabsf(u->wvp[i] - pu->wvp[i]);
-        for (int i = 12; i < 15; i++)
-            d += SDL_fabsf(u->world[i] - pu->world[i]);
-    } else if (c->vsh && c->anchored && pc->anchored) {
-        for (int i = 0; i < 2; i++)
-            d += SDL_fabsf(c->anchor[i] - pc->anchor[i]) + SDL_fabsf(c->anchor[4 + i] - pc->anchor[4 + i]);
-    } else {
-        float a4[8], b4[8];
-        if (corners_of(pf, pc, a4) && corners_of(cf, c, b4))
-            for (int i = 0; i < 8; i++)
-                if (a4[i] == a4[i] && b4[i] == b4[i])
-                    d += SDL_fabsf(a4[i] - b4[i]);
-    }
-    if (same)
-        d *= 1e-3f;
-    return d == d ? d : 3.4e38f;
-}
-
-/* How far apart two alike draws are, to pair a group nearest first: where
- * their vertices are, and their matrices (fixed-function) or constant sets
- * (programs; what all objects share is equal and adds nothing). */
 /* draw_corners, worked out once a draw: pairing compares each draw of a
  * group of alike ones with every other (a group of n, n times n). The
  * cache is the draw's own (written only on the pairing thread). */
@@ -5800,9 +5772,9 @@ static bool corners_of(const frame_data *f, const command *c, float out[8])
     return true;
 }
 
-/* near_of's inputs for one draw, read once: a big group's shortlist
+/* near_fast's inputs for one draw, read once: a big group's shortlist
  * compares every draw with every other (211 x 209 embers by the King's
- * lava: 44,000 near_of a frame, most of pairing's 17-19 ms there). */
+ * lava: 44,000 distances a frame, most of pairing's 17-19 ms there). */
 typedef struct {
     float fvf[7];       /* fixed-function: its wvp's last row, its world's translation */
     float anchor[4];    /* program: its anchors' x, y */
@@ -5840,7 +5812,9 @@ static int corner_key_cmp(const void *x, const void *y)
     return p->a < q->a ? -1 : p->a > q->a;
 }
 
-/* near_of(pf, pc, cf, c) from both draws' near_pos (a: the frame before's). */
+/* How far apart two alike draws are, from both draws' near_pos (a: the
+ * frame before's): where their vertices or matrices are, a thousandth of
+ * that for the same raw corners (same_corners). */
 static float near_fast(const near_pos *a, const near_pos *b)
 {
     float d = 0.0f;
@@ -5924,7 +5898,7 @@ static float draw_distance(const frame_data *pf, const command *pc, const frame_
             if (dx == dx && dy == dy)       /* not NaN */
                 e += SDL_fabsf(dx) + SDL_fabsf(dy);
         }
-        if (same_corners(pf, pc, cf, c))    /* the same piece (near_of) */
+        if (same_corners(pf, pc, cf, c))    /* the same piece */
             e *= 1e-3f;
         return e + (pc->id_src == c->id_src ? 0.0f : 1e-3f) + vsh_other;
     }
@@ -6567,7 +6541,7 @@ static void match_frames(frame_data *prev, frame_data *cur)
                 cand = grow(cand, &cap_cand, na * n, sizeof *cand);
                 /* A big group (episode 10's boss: 247 alike crystal spikes, 61,000
                  * pairs a frame, most of the main thread): each draw's full
-                 * distance only to its few nearest by where it is (near_of),
+                 * distance only to its few nearest by where it is (near_fast),
                  * not to every one. Groups up to 16 x 16 as before. */
                 /* Over 16 x 16 (was 64 x 64): by the King's lava, with its
                  * terrain and embers paired, the full distance for every

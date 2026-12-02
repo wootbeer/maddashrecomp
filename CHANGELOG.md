@@ -1,0 +1,35 @@
+# Changelog
+
+## 0.1.0 (alpha)
+
+The first release. The game boots, its menus work and races play; it has
+not been played through yet, so expect bugs.
+
+### Added
+
+What the original game on the Xbox does not have:
+
+- Higher resolutions: 1x to 8x the original.
+- Widescreen: 16:9 and 21:9 with a wider view in races; menus, text and the
+  HUD kept in shape; the race HUD centred or at the screen's edges (HUD
+  Edges). Bars, stretch or zoom to fit the window.
+- MSAA up to 8x or FXAA, anisotropic filtering up to 16x.
+- Frame interpolation above 60 fps in races (beta), Lossless Scaling frame
+  generation with your own Lossless.dll (experimental), and a steady 30 fps
+  option.
+- Picture: brightness, contrast, gamma, saturation, a CRT look, TV
+  softening, bloom.
+- Sound: stereo, headphones (the Xbox's HRTF filters) or 5.1, master volume.
+- Controls: keyboard and mouse, every button and key rebindable; the menus
+  work with the mouse.
+- Cheats: unlock every character, and every level in versus and the story,
+  without changing the save.
+- Skip the Eidos and Crystal Dynamics logos at boot (on by default), skip
+  the launcher.
+- A launcher: pick the game files (disc image or folder, checked against
+  the USA release), set options before playing.
+- An options menu in game (F1, or Back + Start), an FPS counter,
+  fullscreen (Alt+Enter), every setting on the command line, portable by
+  default.
+- A shader cache, crash and freeze reports in the log.
+- Windows and Linux / Steam Deck builds.

@@ -55,7 +55,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va) { return maddash_recomp_loo
 int recomp_dispatch_init(void) { return maddash_recomp_dispatch_init(); }
 size_t recomp_dispatch_flat_bytes(void) { return maddash_recomp_dispatch_flat_bytes(); }
 
-/* F11 and hangs: the guest threads' waits. Orta's src/hle/wait_trace.c
- * (now src/hle/orta/) hooked XAPI's waits at Orta's addresses; until it is
- * re-addressed for Mad Dash there is nothing to list. */
+/* F11 and hangs: the guest threads' waits. Orta Recomp lists them from
+ * hooks on XAPI's waits (its src/hle/wait_trace.c); not ported to Mad
+ * Dash's addresses, so there is nothing to list. */
 void mdr_dump_guest_waits(void) {}

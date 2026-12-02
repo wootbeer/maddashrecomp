@@ -3,7 +3,7 @@
  *
  * The title links the XDK's Direct3D 8 (D3D8 3925), which drives the NV2A
  * GPU directly. Its entry points are replaced here one by one. Carried over
- * from Orta Recomp's src/hle/d3d_hle.c (now src/hle/orta/), re-addressed:
+ * from Orta Recomp's src/hle/d3d_hle.c, re-addressed:
  * every address is Mad Dash's, from Cxbx-Reloaded's XbSymbolDatabase run on
  * the player's XBE, each checked in Mad Dash's own code (`ret N`, arguments).
  * Where 3925 differs from Orta's 4928 it says so.
