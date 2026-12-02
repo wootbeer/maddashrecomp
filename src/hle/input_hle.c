@@ -141,9 +141,18 @@ static void refresh_pads(void)
     SDL_free(ids);
 }
 
+/* MDR_INPUT_SCRIPT (below): ports 2-4 it presses on count as connected. */
+static void load_script(void);
+static int script_len;
+static uint32_t script_ports;
+
 static uint32_t connected_mask(void)
 {
-    uint32_t mask = 1u;     /* port 0: keyboard and mouse at least */
+    uint32_t mask;
+
+    if (script_len < 0)
+        load_script();
+    mask = 1u | script_ports;     /* port 0: keyboard and mouse at least */
     for (int p = 1; p < PORTS; p++)
         if (pads[p])
             mask |= 1u << p;
@@ -153,9 +162,11 @@ static uint32_t connected_mask(void)
 /* MDR_INPUT_SCRIPT: scripted presses on port 1 for headless testing, as
  * "frame:button:frames,..." (frames counted from the first presented frame;
  * buttons a b x y black white lt rt start back up down left right). E.g.
- * "2700:start:6,2760:a:6" presses Start, then A a second later. */
+ * "2700:start:6,2760:a:6" presses Start, then A a second later. A port
+ * number before the button presses it on that port, which then counts as
+ * connected: "6000:2a:6" is player 2's A. */
 #define SCRIPT_MAX 32
-static struct { uint64_t at, len; char button[8]; } script[SCRIPT_MAX];
+static struct { uint64_t at, len; int port; char button[8]; } script[SCRIPT_MAX];
 static int script_len = -1;
 
 uint64_t mdr_gfx_frame_count(void);
@@ -167,10 +178,18 @@ static void load_script(void)
     while (v && *v && script_len < SCRIPT_MAX) {
         unsigned long long at, len;
         char button[8];
-        if (SDL_sscanf(v, "%llu:%7[a-z]:%llu", &at, button, &len) != 3)
+        int port = 0;
+        if (SDL_sscanf(v, "%llu:%7[a-z0-9]:%llu", &at, button, &len) != 3)
             break;
+        if (button[0] >= '1' && button[0] <= '4') {
+            port = button[0] - '1';
+            SDL_memmove(button, button + 1, sizeof button - 1);
+            if (port)
+                script_ports |= 1u << port;
+        }
         script[script_len].at = at;
         script[script_len].len = len;
+        script[script_len].port = port;
         SDL_strlcpy(script[script_len].button, button, sizeof button);
         script_len++;
         v = SDL_strchr(v, ',');
@@ -180,7 +199,7 @@ static void load_script(void)
         SDL_Log("input: %d scripted presses", script_len);
 }
 
-static void apply_script(pad_state *s)
+static void apply_script(int port, pad_state *s)
 {
     static const struct { const char *name; uint16_t bit; int ab; } names[] = {
         { "a", 0, AB_A }, { "b", 0, AB_B }, { "x", 0, AB_X }, { "y", 0, AB_Y },
@@ -198,7 +217,7 @@ static void apply_script(pad_state *s)
         return;
     now = mdr_gfx_frame_count();
     for (int i = 0; i < script_len; i++) {
-        if (now < script[i].at || now >= script[i].at + script[i].len)
+        if (script[i].port != port || now < script[i].at || now >= script[i].at + script[i].len)
             continue;
         for (size_t j = 0; j < SDL_arraysize(names); j++)
             if (SDL_strcmp(names[j].name, script[i].button) == 0) {
@@ -319,9 +338,10 @@ static void read_port(int port, pad_state *s)
         /* The on-screen controls, as the first controller too (src/android/). */
         mdr_touch_add(&s->buttons, s->analog, s->thumb);
 #endif
-        apply_script(s);
+        apply_script(0, s);
         skip_logos(s);
-    }
+    } else
+        apply_script(port, s);
     {   /* The options overlay keeps the game's input while it is open. */
         bool any = s->buttons != 0;
         for (int i = 0; i < 8; i++)

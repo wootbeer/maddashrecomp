@@ -55,6 +55,10 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 
 1. The owner plays the rest of the game (other levels, Adventure's story
    and challenges, split-screen, the attract demo, saves) and sends logs.
+   Local multiplayer: up to 4 controllers on ports 1-4 (the keyboard with
+   the first); a scripted player 2 joins Versus (`MDR_INPUT_SCRIPT`
+   "1800:2a:6"); split-screen races not yet seen (widescreen, HUD Edges and
+   interpolation with 2-4 views).
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under
