@@ -122,7 +122,7 @@ bool mdr_assets_autodetect(char *out, size_t len, bool *is_iso)
     for (i = 0; i < 2; i++) {
         if (!roots[i] || !roots[i][0])
             continue;
-        join(path, sizeof path, roots[i], "game");
+        join_any_case(path, sizeof path, roots[i], "game");    /* or Game, GAME */
         if (mdr_assets_check_dir(path, &check, err, sizeof err)) {
             SDL_strlcpy(out, path, len);
             *is_iso = false;

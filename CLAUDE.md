@@ -33,6 +33,11 @@ address or name instead.
 - Graphics/audio/input are ours, on SDL3 (GPU API, audio, gamepad);
   xboxrecomp is used for the recompiler and the kernel layer only. No
   NV2A/APU emulation.
+- Linux and Steam Deck too, though the owner tests on Windows only: game
+  files and folders found in any case, host paths with `/`, no
+  Windows-only calls outside `#ifdef _WIN32`, files only in
+  `mdr_data_dir()`. Rules, what is in place and the release checklist:
+  `docs/linux.md`.
 - Accuracy over speed; keep fixes minimal and explain them in commit messages.
 - Keep `docs/STATE.md` to one page: update it at the end of a session and
   move finished detail into `docs/archive/`. Facts about the game go in
