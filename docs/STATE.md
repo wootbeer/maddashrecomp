@@ -108,14 +108,12 @@ window (`relaunch.c`, `mdr_guest_reboot`, patch 0047). Facts about the game and 
    request at boot (docs/maddash-facts.md).
 6. Mad Dash's data files: what the disc holds (for the folder check in
    `src/assets.c`), save format, its own widescreen if any.
-7. The launcher-only build (no `gen/`) does not link: `overlay.c` is
-   built only with the game code (also so in Orta Recomp).
-8. Reverb: ours (src/audio/reverb.c, Orta's), fed by the game's I3DL2
+7. Reverb: ours (src/audio/reverb.c, Orta's), fed by the game's I3DL2
    environment and per-sound sends (docs/maddash-facts.md); each change is
    logged; Tiki Village's Cave environment heard fine by the owner. Running
    dsstdfx.bin's own effects is allowed by the owner (a targeted port, not
    emulator-style APU emulation) but not needed for now.
-9. Rename leftovers: comments that tell Orta's history were kept where they
+8. Rename leftovers: comments that tell Orta's history were kept where they
    explain why code is as it is; `tools/xbe_match.py` still describes Orta
    vs JSRF; the Android project (`android/`) is renamed but untested.
 

@@ -315,4 +315,8 @@ if(EXISTS "${MDR_GEN_DIR}/recomp_dispatch.c")
 else()
     message(STATUS "Mad Dash Recomp: no generated code in ${MDR_GEN_DIR}; "
                    "building the launcher only (run tools/recomp.py first)")
+    # The launcher's menu (gfx/overlay.c) on its own, without the renderer,
+    # mixer and program it changes in the game.
+    target_sources(MadDashRecomp PRIVATE src/gfx/overlay.c)
+    target_compile_definitions(MadDashRecomp PRIVATE MDR_LAUNCHER_ONLY=1)
 endif()

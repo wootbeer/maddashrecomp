@@ -15,8 +15,20 @@
 
 #include "../config.h"
 #include "../input_map.h"
+/* MDR_LAUNCHER_ONLY: the build with no generated code (CMakeLists.txt),
+ * the launcher alone, without the renderer, mixer or program. */
+#ifndef MDR_LAUNCHER_ONLY
 #include "renderer.h"
 #include "../audio/mixer.h"
+#include "guest/program.h"
+#endif
+#ifdef MDR_LAUNCHER_ONLY
+/* No game: nothing widened (the launcher's menu is 4:3), no frame
+ * generation running. */
+float mdr_widescreen_ratio(void) { return 4.0f / 3.0f; }
+bool mdr_widescreen_needs_restart(void) { return false; }
+static bool mdr_gfx_lsfg_active(void) { return false; }
+#endif
 #ifdef MDR_HAVE_LSFG
 #include "lsfg_present.h"
 #endif
@@ -24,7 +36,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "guest/program.h"
 #ifdef __ANDROID__
 #include "android/android_gpu.h"
 #endif
@@ -346,8 +357,12 @@ static void page_back(void)
  * nothing is greyed; kept for a second one. */
 static bool item_inactive(int item)
 {
+#ifdef MDR_LAUNCHER_ONLY
+    return false;
+#else
     if (launcher || mdr_program_active() == MDR_PROGRAM_MAIN)
         return false;
+#endif
     switch (item) {
     case ITEM_SCALE: case ITEM_ANISO: case ITEM_ASPECT: case ITEM_HUD: case ITEM_MOVIES:
     case ITEM_SHADOWS: case ITEM_VSH: case ITEM_FVF: case ITEM_INTERP: case ITEM_BOX: case ITEM_RATE:
@@ -408,7 +423,9 @@ static void change(int dir)
     case ITEM_TOUCH_ALPHA: s->touch_opacity = SDL_clamp(s->touch_opacity + 5 * dir, 10, 100); break;
     case ITEM_3D:
         s->audio_out = (s->audio_out + MDR_AUDIO_COUNT + dir) % MDR_AUDIO_COUNT;
+#ifndef MDR_LAUNCHER_ONLY
         mdr_mixer_apply_output();
+#endif
         break;
     case ITEM_HRTF:   s->hrtf = !s->hrtf; break;
     case ITEM_FPS:    s->show_fps = !s->show_fps; break;
@@ -755,7 +772,11 @@ void mdr_overlay_frame(void)
     {   /* "Building shaders" while the renderer makes them (more than half a
          * second of it, so a single quick one shows nothing) */
         static Uint64 since;
+#ifdef MDR_LAUNCHER_ONLY
+        bool b = false;
+#else
         bool b = mdr_gfx_building();
+#endif
         bool show;
         if (!b)
             since = 0;
