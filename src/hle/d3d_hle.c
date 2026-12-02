@@ -1330,6 +1330,8 @@ static void fill_draw_state(mdr_draw *d, bool pretransformed)
             d->scissor[1] = (int16_t)y0;
             d->scissor[2] = (int16_t)x1;
             d->scissor[3] = (int16_t)y1;
+            if (!pretransformed)    /* a player's view: 3D, clipped to its part */
+                view_add((uint32_t)x0, (uint32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
             if (said < 3 && ++said)
                 SDL_Log("d3d: a scissor at %d,%d-%d,%d (frame %llu)", x0, y0, x1, y1,
                         (unsigned long long)mdr_gfx_frame_count());
@@ -2369,10 +2371,11 @@ static void boxes_frame(void);
 
 static void lines_frame(void);
 
-/* The players' views this frame and the last: the viewports of its 3D draws
- * at least a quarter of the screen (one in a race; split-screen, two halves
- * or four quarters; the item globe's model and the like are smaller). HUD
- * Edges treats each view as a screen of its own. */
+/* The players' views this frame and the last: the viewports and window
+ * clips (scissors) of its draws at least a quarter of the screen (one in a
+ * race; split-screen, two halves or four quarters, which the game clips
+ * with the window clip; the item globe's model and the like are smaller).
+ * HUD Edges treats each view as a screen of its own. */
 #define VIEWS_MAX 8
 typedef struct view_set { uint32_t r[VIEWS_MAX][4]; int n; } view_set;    /* x, y, w, h */
 static view_set views_now, views_last;
@@ -2393,21 +2396,46 @@ static void view_add(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
     }
 }
 
-/* The view a point is in (the last frame's, complete, else this one's so
- * far): false if none. */
+/* The smallest view a point is in, of the last frame's (complete) and this
+ * one's so far: false if none. */
 static bool view_at(float x, float y, float out[4])
 {
     const view_set *v[2] = { &views_last, &views_now };
+    uint64_t best = 0;
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < v[k]->n; i++) {
             const uint32_t *r = v[k]->r[i];
-            if (x >= (float)r[0] && x < (float)(r[0] + r[2]) && y >= (float)r[1] && y < (float)(r[1] + r[3])) {
-                for (int j = 0; j < 4; j++)
-                    out[j] = (float)r[j];
-                return true;
+            uint64_t area = (uint64_t)r[2] * r[3];
+            /* a split view also stands for the screen's other tiles of its
+             * size (the top half for the bottom one, a quarter for the rest) */
+            float w = (float)r[2], h = (float)r[3];
+            float tx = SDL_floorf((x - (float)(r[0] % r[2])) / w) * w + (float)(r[0] % r[2]);
+            float ty = SDL_floorf((y - (float)(r[1] % r[3])) / h) * h + (float)(r[1] % r[3]);
+            if (x >= tx && x < tx + w && y >= ty && y < ty + h && (!best || area < best)) {
+                best = area;
+                out[0] = tx, out[1] = ty, out[2] = w, out[3] = h;
             }
         }
-    return false;
+    return best != 0;
+}
+
+/* The views, logged when they change (how a split-screen race divides the
+ * screen). */
+static void views_log(void)
+{
+    static view_set said;
+    char line[256];
+    int n = 0;
+
+    if (!views_now.n ||
+        (views_now.n == said.n && memcmp(views_now.r, said.r, sizeof(views_now.r[0]) * (size_t)said.n) == 0))
+        return;
+    said = views_now;
+    line[0] = 0;
+    for (int i = 0; i < said.n && n < (int)sizeof line - 32; i++)
+        n += SDL_snprintf(line + n, sizeof line - (size_t)n, " %u,%u %ux%u", said.r[i][0], said.r[i][1],
+                          said.r[i][2], said.r[i][3]);
+    SDL_Log("d3d: views:%s", line);
 }
 
 static void wide_frame(void)
@@ -2416,6 +2444,7 @@ static void wide_frame(void)
     lines_frame();
     wide_last = wide_now;
     wide_now.n = 0;
+    views_log();
     views_last = views_now;
     views_now.n = 0;
     race_last = race_now;
