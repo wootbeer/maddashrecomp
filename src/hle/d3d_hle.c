@@ -55,6 +55,7 @@ static SDL_AtomicInt last_called;  /* last vblank whose callback has run */
 static uint32_t vblank_data;       /* guest D3DVBLANKDATA */
 static int swap_interval = 1;      /* vblanks per Present; 0 = immediate */
 static void wide_frame(void);        /* HUD Edges: the frame's long pieces start over (hud_squeeze_of) */
+static void view_add(uint32_t x, uint32_t y, uint32_t w, uint32_t h);   /* HUD Edges: a player's view */
 static bool race_now, race_last;     /* the race's progress line drawn this frame, the last (submit_draw) */
 static bool backdrop_frame;        /* widescreen: a full-screen 2D backdrop this frame (hud_squeeze_of) */
 
@@ -1339,6 +1340,7 @@ static void fill_draw_state(mdr_draw *d, bool pretransformed)
         d->viewport[3] = (float)rth;
         d->viewport[5] = 1.0f;
     } else {
+        view_add(st.vp_x, st.vp_y, st.vp_w, st.vp_h);
         d->viewport[0] = (float)st.vp_x;
         d->viewport[1] = (float)st.vp_y;
         d->viewport[2] = (float)st.vp_w;
@@ -2367,12 +2369,55 @@ static void boxes_frame(void);
 
 static void lines_frame(void);
 
+/* The players' views this frame and the last: the viewports of its 3D draws
+ * at least a quarter of the screen (one in a race; split-screen, two halves
+ * or four quarters; the item globe's model and the like are smaller). HUD
+ * Edges treats each view as a screen of its own. */
+#define VIEWS_MAX 8
+typedef struct view_set { uint32_t r[VIEWS_MAX][4]; int n; } view_set;    /* x, y, w, h */
+static view_set views_now, views_last;
+
+static void view_add(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+    int rtw, rth;
+
+    target_size(&rtw, &rth);
+    if (2 * w < (uint32_t)rtw - 2 || 2 * h < (uint32_t)rth - 2)
+        return;
+    for (int i = 0; i < views_now.n; i++)
+        if (views_now.r[i][0] == x && views_now.r[i][1] == y && views_now.r[i][2] == w && views_now.r[i][3] == h)
+            return;
+    if (views_now.n < VIEWS_MAX) {
+        uint32_t *r = views_now.r[views_now.n++];
+        r[0] = x, r[1] = y, r[2] = w, r[3] = h;
+    }
+}
+
+/* The view a point is in (the last frame's, complete, else this one's so
+ * far): false if none. */
+static bool view_at(float x, float y, float out[4])
+{
+    const view_set *v[2] = { &views_last, &views_now };
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < v[k]->n; i++) {
+            const uint32_t *r = v[k]->r[i];
+            if (x >= (float)r[0] && x < (float)(r[0] + r[2]) && y >= (float)r[1] && y < (float)(r[1] + r[3])) {
+                for (int j = 0; j < 4; j++)
+                    out[j] = (float)r[j];
+                return true;
+            }
+        }
+    return false;
+}
+
 static void wide_frame(void)
 {
     boxes_frame();
     lines_frame();
     wide_last = wide_now;
     wide_now.n = 0;
+    views_last = views_now;
+    views_now.n = 0;
     race_last = race_now;
     race_now = false;
 }
@@ -2415,8 +2460,12 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
     }
     q.k = (4.0f / 3.0f) / mdr_widescreen_ratio();
     if (mdr_settings_get()->hud_edges && !backdrop_frame && (race_now || race_last)) {
-        mid = (float)rtw * 0.5f;
-        if (!(bot <= (float)rth / 3.0f && hi <= mid))
+        /* The top-left group of a view on the screen's left edge (each
+         * player's, split-screen) goes out to that edge. */
+        float v[4] = { 0.0f, 0.0f, (float)rtw, (float)rth };
+        view_at((lo + hi) * 0.5f, (top + bot) * 0.5f, v);
+        mid = v[0] + v[2] * 0.5f;
+        if (v[0] > 0.5f || !(bot <= v[1] + v[3] / 3.0f && hi <= mid))
             wide_add(lo, hi, top, bot);
         else if (!over_wide(lo, hi, top, bot))
             q.at = -1.0f;
