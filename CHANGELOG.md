@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+
+### Changed
+
+- Shadow maps are drawn at most 4x the game's size: at higher render
+  scales the game's 2048x1024 map took ~300 MB at 6x, enough for some AMD
+  drivers to time out.
+
 ## 0.1.0 (alpha)
 
 The first release. The game boots, its menus work and races play; it has

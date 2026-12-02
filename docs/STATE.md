@@ -1,6 +1,7 @@
 # Current state
 
-v0.1.0, the first (alpha) release. The repository was set up from Orta
+v0.1.0, the first (alpha) release, published from 93c9812; later work
+is listed under "Next" in CHANGELOG.md. The repository was set up from Orta
 Recomp (v0.1.15): launcher, game-file picker (ISO or folder), F1 menu,
 settings, renderer, mixer, crash reports, Android project and the 43
 xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
