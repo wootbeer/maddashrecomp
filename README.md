@@ -38,8 +38,8 @@ For Windows and Linux / Steam Deck (Linux is untested so far).
   for each player. The menus work with the mouse too.
 - **Local multiplayer:** up to 4 players on their own controllers (or one
   on the keyboard and mouse); choose who is player 1-4 in F1 > Gameplay >
-  Assign players. Off, every controller plays player 1. Split-screen is
-  untested so far.
+  Assign players. Off, every controller plays player 1. Two-player
+  split-screen tested; three and four players not yet.
 - **Cheats:** unlock every character and every level (versus and story)
   without changing your save.
 - **Extras:** skip the boot logos or the launcher, an FPS counter,
@@ -134,8 +134,7 @@ Known:
   shaders build ("Building shaders" shows in the corner). After that they're
   saved. New versions rebuild them once.
 - Switching between 4:3 and widescreen takes effect at the next race.
-- Split-screen (2-4 players) has not been tested with widescreen, HUD
-  Edges or frame interpolation yet.
+- Three- and four-player split-screen has not been tested yet.
 - USA version only.
 
 Else:

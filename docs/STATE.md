@@ -59,9 +59,12 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    multiplayer (off: every controller plays player 1), Assign players
    (each presses in turn; saved as player1..4= by controller GUID),
    bindings per player (Controls' Player line; p2_..p4_ in the ini);
-   routing in input_hle.c's route_ports. A scripted player 2 joins Versus;
-   split-screen races not yet seen (widescreen, HUD Edges, interpolation
-   with 2-4 views).
+   routing in input_hle.c's route_ports. Two-player split-screen confirmed
+   on Windows (16:9, HUD Edges, interpolation, 144 fps): the game splits
+   with the window clip (0,0 640x240 / 0,240 640x240); HUD Edges judges
+   each piece in its view (views_now from 3D draws' viewports and
+   scissors, "d3d: views" in the log), the markers on the shared progress
+   line stay with it. 3-4 players (quarters) not yet seen.
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under
