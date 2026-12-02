@@ -2459,13 +2459,19 @@ static void wide_add(float lo, float hi, float top, float bot)
     }
 }
 
+/* Over a piece kept about the middle, or sitting on one: its middle above
+ * or below it, touching (split-screen, the racers' markers on the shared
+ * progress line between the views). */
 static bool over_wide(float lo, float hi, float top, float bot)
 {
     const wide_set *b[2] = { &wide_now, &wide_last };
+    float mx = (lo + hi) * 0.5f;
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < b[k]->n; i++) {
             const float *r = b[k]->r[i];
             if (lo < r[1] && hi > r[0] && top < r[3] && bot > r[2])
+                return true;
+            if (mx >= r[0] && mx <= r[1] && top <= r[3] + 2.0f && bot >= r[2] - 2.0f)
                 return true;
         }
     return false;
@@ -2490,11 +2496,13 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
     q.k = (4.0f / 3.0f) / mdr_widescreen_ratio();
     if (mdr_settings_get()->hud_edges && !backdrop_frame && (race_now || race_last)) {
         /* The top-left group of a view on the screen's left edge (each
-         * player's, split-screen) goes out to that edge. */
+         * player's, split-screen) goes out to that edge: within a third of
+         * the screen's height from the view's top (the HUD keeps its size
+         * in a half-height view), in the view's left half. */
         float v[4] = { 0.0f, 0.0f, (float)rtw, (float)rth };
         view_at((lo + hi) * 0.5f, (top + bot) * 0.5f, v);
         mid = v[0] + v[2] * 0.5f;
-        if (v[0] > 0.5f || !(bot <= v[1] + v[3] / 3.0f && hi <= mid))
+        if (v[0] > 0.5f || !(bot <= v[1] + (float)rth / 3.0f && hi <= mid))
             wide_add(lo, hi, top, bot);
         else if (!over_wide(lo, hi, top, bot))
             q.at = -1.0f;
