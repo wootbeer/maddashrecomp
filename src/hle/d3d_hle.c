@@ -2459,9 +2459,11 @@ static void wide_add(float lo, float hi, float top, float bot)
     }
 }
 
-/* Over a piece kept about the middle, or sitting on one: its middle above
- * or below it, touching (split-screen, the racers' markers on the shared
- * progress line between the views). */
+/* Over a piece kept about the middle, or sitting on one: touching it, with
+ * its middle above or below it, or small (up to 40 pixels) and partly over
+ * it (split-screen, the racers' markers on the shared progress line between
+ * the views, all at its left end at the start; the item globe, 60 wide,
+ * touches the line's end with its middle off it). */
 static bool over_wide(float lo, float hi, float top, float bot)
 {
     const wide_set *b[2] = { &wide_now, &wide_last };
@@ -2471,7 +2473,8 @@ static bool over_wide(float lo, float hi, float top, float bot)
             const float *r = b[k]->r[i];
             if (lo < r[1] && hi > r[0] && top < r[3] && bot > r[2])
                 return true;
-            if (mx >= r[0] && mx <= r[1] && top <= r[3] + 2.0f && bot >= r[2] - 2.0f)
+            if (top <= r[3] + 2.0f && bot >= r[2] - 2.0f &&
+                ((mx >= r[0] && mx <= r[1]) || (hi - lo <= 40.0f && lo < r[1] && hi > r[0])))
                 return true;
         }
     return false;
