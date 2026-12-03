@@ -13,7 +13,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 ## How it fits together
 
 - `tools/recomp.py`: the USA `default.xbe` (or the ISO) -> `gen/` through
-  xboxrecomp and patches 0001-0048. Data sections `.data` and `BINKDATA` are
+  xboxrecomp and patches 0001-0049. Data sections `.data` and `BINKDATA` are
   excluded from the code sweep. 24 seeds from the first boot
   (`tools/mdr_seeds.json`).
 - `src/xbe.c`, `tools/recomp.py`: title ID 45530001, the one known dump
@@ -44,7 +44,9 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   zero extension: Bink's IDCT, the movies' wrong blocks). Worth sending upstream, and to
   Orta Recomp, whose main thread also ran unlocked. 0047: a warm reboot
   (the title boots again in the same process; old threads park at the
-  guest CPU lock, a boot generation added to 0023's lock).
+  guest CPU lock, a boot generation added to 0023's lock). 0049: Orta's
+  0046, xbox_kernel_set_log_path (the kernel log in the log folder,
+  --log-dir; guest.c sets it before xbox_kernel_init).
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
   masks it keeps current); no rumble (the game calls no XInputSetState).

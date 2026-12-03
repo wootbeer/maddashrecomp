@@ -111,6 +111,14 @@ void mdr_settings_log(void);
 const char *mdr_data_dir(void);
 /* Which of those mdr_data_dir chose and why, for the log. */
 extern const char *mdr_data_dir_note;
+/* --data-dir DIR (or --save-dir) and --log-dir DIR, for this run, before
+ * anything asks for the folders: DIR is made if missing. False if it
+ * cannot be. */
+bool mdr_data_dir_set(const char *dir);
+bool mdr_log_dir_set(const char *dir);
+/* Where the logs go (maddashrecomp.log, xbox_kernel.log): --log-dir, or the
+ * data folder. Ends in a path separator. */
+const char *mdr_log_dir(void);
 
 /* The log file this run writes, empty without one (main.c); a crash report
  * names it. */

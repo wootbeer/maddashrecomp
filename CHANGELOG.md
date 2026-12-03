@@ -2,6 +2,18 @@
 
 ## Next
 
+### Added
+
+- `--data-dir DIR` (also `--save-dir`) and `--log-dir DIR`: the settings,
+  saves, caches and imported game files, or the logs, in another folder for
+  that run.
+
+### Fixed
+
+- `xbox_kernel.log` is written next to `maddashrecomp.log` (the data
+  folder, or `--log-dir`), not in whatever folder the game was started
+  from.
+
 ### Changed
 
 - Shadow maps are drawn at most 4x the game's size: at higher render

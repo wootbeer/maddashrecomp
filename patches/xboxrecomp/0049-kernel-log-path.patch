@@ -1,0 +1,50 @@
+--- a/src/kernel/kernel.h
++++ b/src/kernel/kernel.h
+@@ -505,6 +505,9 @@
+ /* Initialize the thunk table - must be called before game code runs */
+ void xbox_kernel_init(void);
+ void xbox_kernel_shutdown(void);
++/* Where xbox_kernel_init writes its log (copied; NULL or never called:
++ * xbox_kernel.log in the working directory). Call it before init. */
++void xbox_kernel_set_log_path(const char *path);
+ 
+ /* Resolve a kernel ordinal to a function/data pointer */
+ ULONG_PTR xbox_resolve_ordinal(ULONG ordinal);
+--- a/src/kernel/kernel_thunks.c
++++ b/src/kernel/kernel_thunks.c
+@@ -21,6 +21,7 @@
+ #include "xbox_memory_layout.h"
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <stdarg.h>
+ #include <time.h>
+ 
+@@ -382,6 +383,18 @@ static void __stdcall xbox_unresolved_thunk(void)
+ #endif
+ }
+ 
++static char g_log_path[1024];
++
++void xbox_kernel_set_log_path(const char *path)
++{
++    if (!path) {
++        g_log_path[0] = 0;
++        return;
++    }
++    strncpy(g_log_path, path, sizeof(g_log_path) - 1);
++    g_log_path[sizeof(g_log_path) - 1] = 0;
++}
++
+ /* ============================================================================
+  * xbox_kernel_init - Initialize the kernel replacement layer
+  *
+@@ -403,7 +416,7 @@ void xbox_kernel_init(void)
+     g_log_cs_init = TRUE;
+ 
+     /* Try to open log file, fall back to stderr */
+-    g_log_file = fopen("xbox_kernel.log", "w");
++    g_log_file = fopen(g_log_path[0] ? g_log_path : "xbox_kernel.log", "w");
+ 
+     /* Set log level from environment variable if present */
+     const char* log_env = getenv("XBOX_LOG_LEVEL");

@@ -118,7 +118,8 @@ on Windows, `~/.local/share/MadDashRecomp/MadDashRecomp` on Linux and Steam
 Deck); the run before is kept as `maddashrecomp-previous.log`. After a crash
 or a freeze, attach that log (the previous one if you have started the game
 again) to your report in the GitHub Issues section, with what you were
-doing.
+doing. `xbox_kernel.log` is written next to it; `--data-dir DIR` and
+`--log-dir DIR` put the data and the logs somewhere else for that run.
 
 ## Building
 

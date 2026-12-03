@@ -99,6 +99,10 @@ MadDashRecomp --boot           start the game at once, without the launcher
 MadDashRecomp --log FILE       write the log straight into FILE (on Windows,
                             use this instead of piping through PowerShell,
                             which can stall the game)
+MadDashRecomp --data-dir DIR   settings, saves, caches and imported game files
+                            in DIR for this run (--save-dir is the same)
+MadDashRecomp --log-dir DIR    maddashrecomp.log and xbox_kernel.log in DIR
+                            for this run
 ```
 
 ## 6. Package a release
