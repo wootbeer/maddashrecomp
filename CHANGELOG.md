@@ -10,6 +10,10 @@
 
 ### Fixed
 
+- Local multiplayer: players 2-4's button changes and the player
+  assignment are kept when the settings are saved (they went back to what
+  was saved before as the menu closed); Assign players highlights the
+  player whose turn it is.
 - `xbox_kernel.log` is written next to `maddashrecomp.log` (the data
   folder, or `--log-dir`), not in whatever folder the game was started
   from.
