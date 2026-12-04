@@ -98,6 +98,30 @@ target_sources(MadDashRecomp PRIVATE
     src/sha256.c
 )
 target_include_directories(MadDashRecomp PRIVATE src)
+# src/gfx/shaders_spv.h is committed, made by tools/compile_shaders.py with a
+# fingerprint of the shader sources on its second line: the same worked out
+# here, so a shader changed without the header made again is noticed (no
+# shader compiler needed; CRLF read as LF, as the script does).
+file(GLOB MDR_SHADER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/shaders/*.vert"
+                             "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/shaders/*.frag")
+list(SORT MDR_SHADER_SOURCES)
+set(MDR_SHADER_TEXT "")
+foreach(shader IN LISTS MDR_SHADER_SOURCES)
+    get_filename_component(shader_name "${shader}" NAME)
+    file(READ "${shader}" shader_text)
+    string(REPLACE "\r\n" "\n" shader_text "${shader_text}")
+    string(APPEND MDR_SHADER_TEXT "${shader_name}\n${shader_text}\n")
+endforeach()
+string(SHA256 MDR_SHADER_SUM "${MDR_SHADER_TEXT}")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/shaders_spv.h" MDR_SHADER_HEADER_SUM
+     LIMIT_COUNT 2 REGEX "shader sources: [0-9a-f]+")
+string(REGEX MATCH "[0-9a-f][0-9a-f][0-9a-f][0-9a-f]+" MDR_SHADER_HEADER_SUM "${MDR_SHADER_HEADER_SUM}")
+if(NOT MDR_SHADER_HEADER_SUM STREQUAL MDR_SHADER_SUM)
+    message(WARNING "src/gfx/shaders_spv.h is older than src/gfx/shaders/: "
+                    "run python tools/compile_shaders.py (needs glslangValidator)")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MDR_SHADER_SOURCES}
+             "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/shaders_spv.h")
 # The commit built, in the log's first line (tools/cmake/commit.cmake, every build).
 add_custom_target(mdr_commit
     COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/mdr_commit.h

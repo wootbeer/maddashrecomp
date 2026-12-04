@@ -2951,6 +2951,9 @@ static bool init_here(int width, int height)
          * only noticed after the first: from the start there. */
         slow_pipelines = SDL_strstr(SDL_GetStringProperty(pr, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, ""),
                                     "AMD proprietary") != NULL;
+        /* main.c's build time changes only when main.c is compiled again:
+         * the renderer's own, for a build that changed only it */
+        SDL_Log("gfx: renderer built %s %s", __DATE__, __TIME__);
         SDL_Log("gfx: GPU driver %s: %s (%s %s)", SDL_GetGPUDeviceDriver(dev),
                 SDL_GetStringProperty(pr, SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown GPU"),
                 SDL_GetStringProperty(pr, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING, "driver"),
