@@ -994,7 +994,10 @@ static void draw_assign(void)
             snprintf(line, sizeof line, "Player %d  press a button or a key", p + 1);
         else
             snprintf(line, sizeof line, "Player %d  -", p + 1);
-        COLOR(p == next ? COL_TEXT_HI : COL_TEXT);
+        if (p == next)          /* COL_* are four numbers each: no ?: here */
+            COLOR(COL_TEXT_HI);
+        else
+            COLOR(COL_TEXT);
         text(x0 + 2, y0 + 4 + p * 1.25f, line);
     }
     COLOR(COL_DIM);

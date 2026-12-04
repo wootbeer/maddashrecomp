@@ -73,6 +73,10 @@ void mdr_players_auto(void);                    /* back to the automatic order *
 void mdr_players_assign_start(void);
 int mdr_players_assigning(void);
 bool mdr_players_assign_event(const SDL_Event *ev);
+/* Around the settings save's reload of the ini: every player's bindings
+ * and devices kept, then put back. */
+void mdr_input_hold(void);
+void mdr_input_restore(void);
 
 /* Settings file lines (config.c): key_<button>=<key name>,
  * pad_<button>=<controller input name>, mouse_<button>=..., player 1's; the

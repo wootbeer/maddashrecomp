@@ -581,18 +581,18 @@ void mdr_settings_log(void)
 bool mdr_settings_save(void)
 {
     /* The file's game folder, not this run's: --game-dir is not saved. The
-     * load would also read the file's settings and its key_/pad_/mouse_
-     * bindings over ours, so keep both: a rebinding made in Controls was
-     * lost as the menu closed (shown, then gone, never working). */
+     * load would also read the file's settings, every player's bindings and
+     * the player devices over ours, so keep them all: a rebinding made in
+     * Controls was lost as the menu closed (shown, then gone, never
+     * working), players 2-4's too until they were held as well. */
     mdr_settings keep = settings;
-    mdr_binding keep_bind[MDR_IN_COUNT];
     mdr_config cfg;
     bool ok;
 
-    SDL_memcpy(keep_bind, mdr_input_bindings(), sizeof keep_bind);
+    mdr_input_hold();
     mdr_config_load(&cfg);
     settings = keep;
-    SDL_memcpy(mdr_input_bindings(), keep_bind, sizeof keep_bind);
+    mdr_input_restore();
     ok = mdr_config_save(&cfg);
     if (!ok)
         SDL_Log("settings: could not save (%s)", SDL_GetError());

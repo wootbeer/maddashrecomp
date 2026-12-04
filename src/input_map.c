@@ -141,6 +141,28 @@ static SDL_SpinLock players_lock;
 static mdr_player_dev players[MDR_PLAYERS];
 static bool assigned;
 static int assigning = -1;
+static mdr_binding held_bindings[MDR_PLAYERS][MDR_IN_COUNT];
+static mdr_player_dev held_players[MDR_PLAYERS];
+static bool held_assigned;
+
+void mdr_input_hold(void)
+{
+    mdr_input_bindings();           /* loaded first, if not yet */
+    SDL_memcpy(held_bindings, bindings, sizeof bindings);
+    SDL_LockSpinlock(&players_lock);
+    SDL_memcpy(held_players, players, sizeof players);
+    held_assigned = assigned;
+    SDL_UnlockSpinlock(&players_lock);
+}
+
+void mdr_input_restore(void)
+{
+    SDL_memcpy(bindings, held_bindings, sizeof bindings);
+    SDL_LockSpinlock(&players_lock);
+    SDL_memcpy(players, held_players, sizeof players);
+    assigned = held_assigned;
+    SDL_UnlockSpinlock(&players_lock);
+}
 
 bool mdr_players_assigned(void)
 {
