@@ -93,8 +93,14 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    change is logged). Running dsstdfx.bin's own effects is allowed by the
    owner (a targeted port, not emulator-style APU emulation) but not
    needed for now.
-8. Android (`android/`): renamed from Orta Recomp's, never built or run
-   for Mad Dash; the touch controls still carry Orta's labels.
+8. Android (`android/`): builds (gradlew assembleDebug; the cloud has the
+   SDK in /opt/android-sdk, NDK 28.2, CMake 3.31.6, and
+   external/libadrenotools' nested submodule). Not yet run on a device.
+   Touch buttons labelled A B X Y LT RT White Black Start (the owner chose
+   Xbox names; actions unknown). The game files: the in-game picker (the
+   owner chose it over descore's launcher). Turnip via libadrenotools;
+   Mali: Orta's fs_wait/fs_no_in_place/bg_watch; fast cores:
+   android_perf.c (GunValkyrie's, from Worms). Lossless Scaling: PC only.
 
 ## Testing
 

@@ -24,23 +24,20 @@
 #include "config.h"
 #include "gfx/overlay.h"
 
-/* Buttons, in descore's order; a held button sends its own index as its key
- * (U-TURN sends L's and R's: Orta turned round on both at once). Labels
- * are still Orta Recomp's actions (A fires, X boosts, B brakes, Y changes
- * form, Black is berserk): to be relabelled and laid out for Mad Dash's
- * controls when Android is taken up. */
+/* Buttons, in descore's order; a held button sends its own index as its
+ * key. Labelled with the Xbox pad's names (Mad Dash's actions for each are
+ * not written down here yet). */
 enum {
-    BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_LT, BUTTON_RT, BUTTON_BLACK, BUTTON_START,
-    BUTTON_UTURN,               /* L and R together */
+    BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_LT, BUTTON_RT, BUTTON_BLACK, BUTTON_WHITE, BUTTON_START,
     BUTTON_MENU,                /* a tap button: the options (Java sends F1) */
     BUTTON_COUNT
 };
-static const char *const labels[BUTTON_COUNT] = { "FIRE", "BRAKE", "BOOST", "MORPH", "L", "R",
-                                                  "BERSERK", "START", "180", "MENU" };
+static const char *const labels[BUTTON_COUNT] = { "A", "B", "X", "Y", "LT", "RT",
+                                                  "BLACK", "WHITE", "START", "MENU" };
 
-/* XINPUT_GAMEPAD: bAnalogButtons[] index of A, B, X, Y, the triggers and
- * Black; wButtons bit of Start. */
-static const int analog_of[BUTTON_START] = { 0, 1, 2, 3, 6, 7, 4 };
+/* XINPUT_GAMEPAD: bAnalogButtons[] index of A, B, X, Y, the triggers,
+ * Black and White; wButtons bit of Start. */
+static const int analog_of[BUTTON_START] = { 0, 1, 2, 3, 6, 7, 4, 5 };
 #define XB_START 0x0010
 
 static SDL_AtomicInt held;              /* a bit per button */
@@ -95,19 +92,16 @@ static void on_stick(int index, float x, float y)
 static void set_button(int button, float x, float y, float w, float h)
 {
     unsigned char key = (unsigned char)button;
-    static const unsigned char both[2] = { BUTTON_LT, BUTTON_RT };
     if (button == BUTTON_MENU)
         descore_touch_set_button(button, x, y, w, h, NULL, 0, false);
-    else if (button == BUTTON_UTURN)
-        descore_touch_set_button(button, x, y, w, h, both, 2, false);
     else
         descore_touch_set_button(button, x, y, w, h, &key, 1, false);
 }
 
-/* The stick bottom left with L above it; FIRE, BOOST, BRAKE, MORPH
- * where the pad has A, X, B, Y (FIRE at the bottom) bottom right with
- * R above them; MENU top left with BERSERK below it, START top right
- * with 180 below it. Sizes follow the screen height and the Touch
+/* The stick bottom left with LT above it; A, X, B, Y where the pad has
+ * them (A at the bottom) bottom right with RT above them; MENU top left
+ * with WHITE below it, START top right with BLACK below it (White left of
+ * Black, as on the pad). Sizes follow the screen height and the Touch
  * size setting. */
 static void layout(int width, int height)
 {
@@ -123,7 +117,7 @@ static void layout(int width, int height)
     float r = c * 1.25f;
     float cx = w - m - c * 1.6f, cy = h - m - c * 1.6f;     /* the face buttons' centre */
     float tw = c * 1.4f, th = c * 0.7f;                      /* the wide buttons */
-    /* BERSERK and 180 a little way below MENU and START, so as not to be
+    /* WHITE and BLACK a little way below MENU and START, so as not to be
      * pressed for them (or they for these). */
     float row2 = m + c * 0.6f + c * 0.45f;
 
@@ -138,9 +132,9 @@ static void layout(int width, int height)
     set_button(BUTTON_LT, m, h - m - r * 2.3f - gap - th, tw, th);
     set_button(BUTTON_RT, w - m - tw, cy - c * 1.55f - gap - th, tw, th);
     set_button(BUTTON_MENU, m, m, tw, c * 0.6f);
-    set_button(BUTTON_BLACK, m, row2, tw, th);
+    set_button(BUTTON_WHITE, m, row2, tw, th);
     set_button(BUTTON_START, w - m - tw, m, tw, c * 0.6f);
-    set_button(BUTTON_UTURN, w - m - tw, row2, tw, th);
+    set_button(BUTTON_BLACK, w - m - tw, row2, tw, th);
 }
 
 /* The Size step nearest a size in percent. */

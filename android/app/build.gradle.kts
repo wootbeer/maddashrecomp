@@ -55,7 +55,6 @@ android {
                 arguments += listOf("-DMDR_RELEASE=ON", "-DANDROID_STL=c++_shared")
                 if (desktopDir != null) {
                     arguments += "-DMDR_GEN_DIR=$desktopDir/gen"
-                    arguments += "-DPD1_GEN_DIR=$desktopDir/gen-pd1"
                 }
                 // libmain.so, the game with SDL linked in; and libadrenotools' hooks for a
                 // custom GPU driver (src/android/gpu_driver/), loaded from the APK's library folder.

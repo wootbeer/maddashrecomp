@@ -52,9 +52,8 @@ menu's Quit closes the app. Saves and settings are in the app's storage too.
 After a crash the next start offers to share the log; it can be shared any time by
 long-pressing the app icon, **Share log**.
 
-Not yet on Android: a build and test for Mad Dash (the project is renamed from Orta
-Recomp's and untested), touch controls laid out for Mad Dash, and Lossless Scaling's frame
-generation. See [PLAN.md](PLAN.md).
+Not yet on Android: a test on a device (it builds), the touch buttons' actions (they are
+labelled with the Xbox pad's names), and Lossless Scaling's frame generation.
 
 ## Release build
 

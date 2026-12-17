@@ -27,6 +27,9 @@
 #include "config.h"
 #include "gfx/renderer.h"
 #include "gfx/vsh_spec.h"
+#ifdef __ANDROID__
+#include "android/android_perf.h"
+#endif
 #include "guest/vsh.h"
 #include "gfx/xtex.h"
 #include "guest/guest.h"
@@ -354,6 +357,14 @@ void sub_002473A0(void)
     mdr_gfx_set_race(race_now || race_last);    /* frame interpolation: races only */
     backdrop_frame = false;
     wide_frame();
+#ifdef __ANDROID__
+    static Uint64 worked_from;          /* the last frame's end of waiting */
+    {
+        Uint64 t = SDL_GetTicksNS();
+        if (worked_from)
+            mdr_android_perf_frame(t - worked_from);    /* the frame's working time */
+    }
+#endif
     if (swap_interval > 0) {
         while (current_vblank() < last_vblank + (Uint64)swap_interval)
             wait_vblank_for(true);
@@ -361,6 +372,9 @@ void sub_002473A0(void)
         if (!benchmark())
             mdr_gfx_set_frame_time(epoch + last_vblank * vblank_ns() + mdr_gfx_paused_ns());   /* real time */
     }
+#ifdef __ANDROID__
+    worked_from = SDL_GetTicksNS();
+#endif
     /* The callback runs every vblank on the console, waited for or not. */
     run_vblank_callbacks(current_vblank());
 

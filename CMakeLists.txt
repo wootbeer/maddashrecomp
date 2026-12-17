@@ -69,6 +69,7 @@ if(ANDROID)
     # The on-screen touch controls (descore's touch module, drawn by
     # android/'s TouchControlsView; no GL here).
     target_sources(MadDashRecomp PRIVATE
+        src/android/android_perf.c
         src/android/touch_controls.c
         src/android/descore/touch/descore_touch.c)
     set_source_files_properties(src/android/descore/touch/descore_touch.c
