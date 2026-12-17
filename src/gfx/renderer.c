@@ -1000,7 +1000,16 @@ static uint32_t bg_ntodo, bg_cap_todo, bg_ndone, bg_cap_done;
 static uint32_t pipe_gen;                 /* the quality settings pipelines are made for */
 static mdr_pipeline_state *bg_asked;      /* asked for and not yet back (render thread) */
 static uint32_t bg_nasked, bg_cap_asked;
-static SDL_AtomicU32 bg_busy_since_ms;    /* the one being made: when it started (0: none) */
+/* Each maker's pipeline: when it started (ms | 1; 0: none) and what it is
+ * (bg_kind, for the log). A maker stuck for good (the Mali-G57's driver
+ * never came back from the interpreters' pipelines, and the draws waiting
+ * behind them, Orta Recomp's dragon, were never drawn) is noticed in bg_collect:
+ * draws wait for their own setup's pipelines from then on (fs_wait), and
+ * makers are added while every one is stuck. */
+#define BG_MAX_EXTRA 3
+static SDL_AtomicU32 bg_busy_ms[BG_MAX_THREADS + BG_MAX_EXTRA];
+static const char *volatile bg_busy_kind[BG_MAX_THREADS + BG_MAX_EXTRA];
+static int bg_nthreads;                   /* makers started (render thread) */
 static uint32_t bg_slow_logs;
 
 static SDL_GPUShader *make_shader_sb(const uint8_t *code, size_t len, SDL_GPUShaderStage stage,
@@ -1108,11 +1117,19 @@ static int fs_shader_state(uint64_t key)
  * waits for its own pipeline instead. Turnip took up to 20 s and hundreds
  * of MB over each of them (it ran the RP6 out of memory twice with only two
  * being made), for a pipeline used for the half second its own takes. On
- * with a custom driver on Android, and elsewhere from the first pipeline
- * that takes over 50 ms (AMD's Windows driver: 7 s over each of the vertex
- * interpreter's); MDR_FS_WAIT=1/0 (or debug.maddashrecomp.fs_wait) to choose. */
+ * with a custom driver or a Mali GPU on Android, elsewhere from the first
+ * pipeline that takes over 50 ms (AMD's Windows driver: 7 s over each of
+ * the vertex interpreter's), and anywhere once a background pipeline is
+ * not back after 3 s (bg_watch); MDR_FS_WAIT=1/0 (or
+ * debug.maddashrecomp.fs_wait) to choose. */
 static bool fs_wait;
 static bool fs_wait_chosen;     /* MDR_FS_WAIT (or the property) given: kept as it says */
+/* fs_wait: a draw on a target drawn once is left out too while its
+ * pipeline is made in the background, not made in place on the render
+ * thread. Mali's driver took seconds over each (Orta Recomp: the screen
+ * stopped at 3 fps, then black, with the first one); elsewhere from the
+ * first one made in place that takes over a second. */
+static bool fs_no_in_place;
 static bool slow_pipelines;     /* a driver known to make pipelines slowly (mdr_gfx_init) */
 
 static uint64_t fs_key_of(const mdr_ff_uniforms *u, bool combiners, SDL_GPUShader **sh)
@@ -1382,15 +1399,27 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
     bg_made = 0;
     bg_ns = 0;
     if (bg_thread) {
-        Uint32 since = SDL_GetAtomicU32(&bg_busy_since_ms);
-        Uint32 now = (Uint32)(SDL_GetTicksNS() / 1000000);
+        Uint32 since = 0, now = (Uint32)(SDL_GetTicksNS() / 1000000);
+        const char *kind = "";
+        int busy = 0;
         uint32_t waiting;
+        for (int t = 0; t < bg_nthreads; t++) {
+            Uint32 b = SDL_GetAtomicU32(&bg_busy_ms[t]);
+            if (b) {
+                busy++;
+                if (!since || b < since) {
+                    since = b;
+                    kind = bg_busy_kind[t];
+                }
+            }
+        }
         SDL_LockMutex(bg_lock);
         waiting = bg_ntodo;
         SDL_UnlockMutex(bg_lock);
         if (since)
-            SDL_Log("gfx: background pipelines: %u waiting, %u asked for, the one being made for %.1f s",
-                    waiting, bg_nasked, (double)(now - since) / 1000.0);
+            SDL_Log("gfx: background pipelines: %u waiting, %u asked for, %d of %d makers busy, the longest "
+                    "for %.1f s (%s)", waiting, bg_nasked, busy, bg_nthreads, (double)(now - since) / 1000.0,
+                    kind ? kind : "?");
         else if (waiting)
             SDL_Log("gfx: background pipelines: %u waiting, %u asked for", waiting, bg_nasked);
     }
@@ -1696,9 +1725,21 @@ static void add_pipeline(const mdr_pipeline_state *ps, SDL_GPUGraphicsPipeline *
  * until then the draw uses the interpreter's pipeline. Made for one set of
  * quality settings (pipe_gen): one made for an earlier set is dropped. */
 
-static int SDLCALL bg_main(void *unused)
+/* What a job makes, for the log. */
+static const char *bg_kind(const bg_job *j)
 {
-    (void)unused;
+    bool vi = j->ps.gpu_vsh == 1 && !j->ps.vsh_spec[0] && !j->ps.vsh_spec[1];
+    bool fi = !j->ps.fs_spec[0] && !j->ps.fs_spec[1];
+    if (j->heavy)
+        return fi ? "a program's own, fragment interpreter" : "a program's own";
+    if (vi)
+        return fi ? "vertex and fragment interpreters" : "vertex interpreter";
+    return fi ? "fragment interpreter" : "a fragment setup's own";
+}
+
+static int SDLCALL bg_main(void *arg)
+{
+    int me = (int)(intptr_t)arg;
     SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);  /* the game's and the render thread's cores first */
     SDL_LockMutex(bg_lock);
     for (;;) {
@@ -1718,9 +1759,10 @@ static int SDLCALL bg_main(void *unused)
             bg_programs_busy++;
         SDL_UnlockMutex(bg_lock);
         t0 = SDL_GetTicksNS();
-        SDL_SetAtomicU32(&bg_busy_since_ms, (Uint32)(t0 / 1000000) | 1u);
+        bg_busy_kind[me] = bg_kind(&j);
+        SDL_SetAtomicU32(&bg_busy_ms[me], (Uint32)(t0 / 1000000) | 1u);
         j.p = make_pipeline(&j.ps, j.vs, j.fs);
-        SDL_SetAtomicU32(&bg_busy_since_ms, 0);
+        SDL_SetAtomicU32(&bg_busy_ms[me], 0);
         SDL_LockMutex(bg_lock);
         if (j.heavy) {
             bg_programs_busy--;
@@ -1755,12 +1797,15 @@ static void bg_ask(const mdr_pipeline_state *ps, SDL_GPUShader *vs, SDL_GPUShade
         bg_lock = SDL_CreateMutex();
         bg_wake = SDL_CreateCondition();
         if (bg_lock && bg_wake)
-            bg_thread = SDL_CreateThread(bg_main, "pipelines", NULL);
+            bg_thread = SDL_CreateThread(bg_main, "pipelines", (void *)(intptr_t)0);
         if (!bg_thread)
             return;
-        for (int i = 1; i < n; i++)
-            if (!SDL_CreateThread(bg_main, "pipelines", NULL))
+        bg_nthreads = 1;
+        for (int i = 1; i < n; i++) {
+            if (!SDL_CreateThread(bg_main, "pipelines", (void *)(intptr_t)i))
                 break;
+            bg_nthreads++;
+        }
     }
     bg_asked = grow(bg_asked, &bg_cap_asked, bg_nasked + 1, sizeof *bg_asked);
     bg_asked[bg_nasked++] = *ps;
@@ -1800,6 +1845,58 @@ static void bg_ask_urgent(const mdr_pipeline_state *ps)
     bg_ask(ps, NULL, NULL, true);
 }
 
+/* A pipeline not back after 3 s: this driver is too slow over the
+ * interpreters' (or stuck in one), so draws wait for their own setup's
+ * pipelines from now on, as with fs_wait from the start, and none of the
+ * interpreters' are asked for again. While draws wait so (fs_wait, however
+ * it came) and every maker has been on one for 5 s, another is started (up to BG_MAX_EXTRA more), so that the ones
+ * draws now wait for are made: a stuck one never returns. Render thread,
+ * each frame. Not when fs_wait was chosen (MDR_FS_WAIT, the property). */
+static void bg_watch(void)
+{
+    Uint32 now = (Uint32)(SDL_GetTicksNS() / 1000000), oldest = 0;
+    int stuck = 0;
+
+    for (int t = 0; t < bg_nthreads; t++) {
+        Uint32 b = SDL_GetAtomicU32(&bg_busy_ms[t]);
+        if (b && (!oldest || b < oldest))
+            oldest = b;
+        if (b && now - b > 5000)
+            stuck++;
+    }
+    if (oldest && now - oldest > 3000 && !fs_wait && !fs_wait_chosen) {
+        fs_wait = true;
+        uint32_t dropped = 0;
+        /* the vertex interpreter's still waiting are not made: draws now
+         * wait for their program's own (or take the CPU's vertices) */
+        SDL_LockMutex(bg_lock);
+        for (uint32_t k = 0; k < bg_ntodo;) {
+            const mdr_pipeline_state *ps = &bg_todo[k].ps;
+            if (ps->gpu_vsh == 1 && !ps->vsh_spec[0] && !ps->vsh_spec[1]) {
+                for (uint32_t a = 0; a < bg_nasked; a++)
+                    if (!memcmp(&bg_asked[a], ps, sizeof *ps)) {
+                        bg_asked[a] = bg_asked[--bg_nasked];
+                        break;
+                    }
+                memmove(bg_todo + k, bg_todo + k + 1, (--bg_ntodo - k) * sizeof *bg_todo);
+                dropped++;
+            } else {
+                k++;
+            }
+        }
+        SDL_UnlockMutex(bg_lock);
+        SDL_Log("gfx: a background pipeline is not back after 3 s: draws wait for their fragment setup's own "
+                "pipeline from now on (no interpreter's: this driver makes them too slowly); %u of the vertex "
+                "interpreter's not made", dropped);
+    }
+    if (fs_wait && stuck == bg_nthreads && bg_nthreads < BG_MAX_THREADS + BG_MAX_EXTRA) {
+        if (SDL_CreateThread(bg_main, "pipelines", (void *)(intptr_t)bg_nthreads)) {
+            bg_nthreads++;
+            SDL_Log("gfx: every background pipeline maker has been busy for over 5 s: one more (%d)", bg_nthreads);
+        }
+    }
+}
+
 /* Keeps what the background made since the last call (render thread). */
 static void bg_collect(void)
 {
@@ -1827,6 +1924,7 @@ static void bg_collect(void)
     }
     bg_ndone = 0;
     SDL_UnlockMutex(bg_lock);
+    bg_watch();
 }
 
 static struct { uint32_t key; SDL_GPUSampler *s; } samplers[MAX_SAMPLERS];
@@ -3017,6 +3115,14 @@ static bool init_here(int width, int height)
         if (!e || !*e)
             e = prop;
         fs_wait = mdr_android_gpu_driver_custom();
+        {   /* Mali's driver never came back from the interpreters' pipelines
+             * (Orta Recomp, a Mali-G57: a model left out for good), and made
+             * each program's compute pipeline in 0.4-1.1 s */
+            const char *gpu = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(dev),
+                                                    SDL_PROP_GPU_DEVICE_NAME_STRING, "");
+            if (SDL_strcasestr(gpu, "mali"))
+                fs_wait = fs_no_in_place = true;
+        }
 #endif
         if (slow_pipelines)
             fs_wait = true;
@@ -4606,7 +4712,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             if (fs_wait && own_fs && !ps.fs_spec[0] && !ps.fs_spec[1] && !find_pipeline(&ps)) {
                 uint64_t fk = 0;
                 SDL_GPUShader *sf = NULL;
-                if (target_redrawn(cur_target)) {
+                if (target_redrawn(cur_target) || fs_no_in_place) {
                     async_skipped++;
                     pic_skipped++;
                     note_building();
@@ -4614,12 +4720,19 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 }
                 /* drawn once: its own setup's pipeline here, now */
                 fk = fs_key_of(&c->draw.ff, ps.combiners, &sf);
-                if (fk) {
-                    ps.fs_spec[0] = (uint32_t)fk;
-                    ps.fs_spec[1] = (uint32_t)(fk >> 32);
-                    in_place_draws++;
-                    in_place = true;
+                if (!fk) {
+                    /* its shader is still being made: left out, not drawn
+                     * with the interpreter's pipeline (Mali: 2-4 s over
+                     * each, the makers full of them and the screen black) */
+                    async_skipped++;
+                    pic_skipped++;
+                    note_building();
+                    continue;
                 }
+                ps.fs_spec[0] = (uint32_t)fk;
+                ps.fs_spec[1] = (uint32_t)(fk >> 32);
+                in_place_draws++;
+                in_place = true;
             }
             if (pipelines_async && !in_place && !find_pipeline(&ps)) {
                 ps.vsh_spec[0] = ps.vsh_spec[1] = 0;
@@ -4633,7 +4746,16 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                     continue;               /* left out until its pipeline is made */
                 }
             }
-            p = get_pipeline(&ps);
+            {
+                Uint64 t0 = in_place ? SDL_GetTicksNS() : 0;
+                p = get_pipeline(&ps);
+                if (in_place && !fs_no_in_place && SDL_GetTicksNS() - t0 > 1000000000ull) {
+                    fs_no_in_place = true;
+                    SDL_Log("gfx: a pipeline made in place took %.0f ms: draws on a target drawn once wait "
+                            "for theirs from the background from now on",
+                            (double)(SDL_GetTicksNS() - t0) / 1e6);
+                }
+            }
             if (!p && (ps.vsh_spec[0] || ps.vsh_spec[1] || ps.fs_spec[0] || ps.fs_spec[1])) {
                 ps.vsh_spec[0] = ps.vsh_spec[1] = 0;
                 ps.fs_spec[0] = ps.fs_spec[1] = 0;
