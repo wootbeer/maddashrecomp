@@ -4,6 +4,7 @@
  *  - DESCORE_TOUCH_NO_GL builds without GL; descore_touch_draw() is then left out, and the host draws the
  *    controls from descore_touch_get_shapes() instead (the same shapes and alphas as the GLES3 path).
  *  - descore_touch_hit_test(), so a host can pass a touch that lands on no control to what is beneath.
+ *  - DESCORE_TOUCH_MAX_STICKS 3 (Mad Dash Racing: two analog sticks and a D-pad).
  * To merge back when descore becomes its own project. Taken unchanged from wootbeer/btgarecomp (its Android
  * branch) for Sin and Punishment, and from there (wootbeer/snprecomp) for Mad Dash Racing. */
 
@@ -130,7 +131,7 @@ void descore_touch_draw(void);
 /* ---- Analog touch sticks and a look pad (GLES3 mode draws them; hidden while a gamepad is connected) ----
  * Added for the 3D port: a game with movement + camera needs analog input, which the button table above
  * cannot express. Mechanism only: the game says where they are and what to do with the values. */
-#define DESCORE_TOUCH_MAX_STICKS 2
+#define DESCORE_TOUCH_MAX_STICKS 3
 /* x, y in [-1, 1], y positive DOWN (Android convention); (0,0) when released. */
 typedef void (*DescoreTouchStickFn)(int stick_index, float x, float y);
 /* Circle at (cx, cy) with radius in screen pixels. A touch starting within 1.3x radius grabs it. */

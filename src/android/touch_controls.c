@@ -39,9 +39,17 @@ static const char *const labels[BUTTON_COUNT] = { "A", "B", "X", "Y", "LT", "RT"
  * Black and White; wButtons bit of Start. */
 static const int analog_of[BUTTON_START] = { 0, 1, 2, 3, 6, 7, 4, 5 };
 #define XB_START 0x0010
+#define XB_DPAD_UP 0x0001
+#define XB_DPAD_DOWN 0x0002
+#define XB_DPAD_LEFT 0x0004
+#define XB_DPAD_RIGHT 0x0008
+/* The touch sticks: descore's indices */
+enum { STICK_LEFT, STICK_RIGHT, STICK_DPAD };
 
 static SDL_AtomicInt held;              /* a bit per button */
 static SDL_AtomicInt stick_x, stick_y;  /* the left thumbstick, Xbox units (up positive) */
+static SDL_AtomicInt rstick_x, rstick_y;    /* the right thumbstick */
+static SDL_AtomicInt dpad;              /* XB_DPAD_* bits */
 static SDL_AtomicU32 last_read_ms;      /* when the game last read its controller */
 static SDL_AtomicInt setting_mode = { -1 }, setting_size, setting_alpha;
 
@@ -51,6 +59,7 @@ void mdr_touch_add(uint16_t *buttons, uint8_t analog[8], int16_t thumb[4])
 {
     int h = SDL_GetAtomicInt(&held);
     int x = SDL_GetAtomicInt(&stick_x), y = SDL_GetAtomicInt(&stick_y);
+    int rx = SDL_GetAtomicInt(&rstick_x), ry = SDL_GetAtomicInt(&rstick_y);
 
     SDL_SetAtomicU32(&last_read_ms, (Uint32)SDL_GetTicks() | 1u);
     for (int b = 0; b < BUTTON_START; b++)
@@ -62,6 +71,11 @@ void mdr_touch_add(uint16_t *buttons, uint8_t analog[8], int16_t thumb[4])
         thumb[0] = (int16_t)x;
         thumb[1] = (int16_t)y;
     }
+    if (rx || ry) {
+        thumb[2] = (int16_t)rx;
+        thumb[3] = (int16_t)ry;
+    }
+    *buttons |= (uint16_t)SDL_GetAtomicInt(&dpad);
 }
 
 static void on_key(unsigned char key, int down)
@@ -81,12 +95,18 @@ static void on_tap(int button)
         menu_tapped = true;
 }
 
-/* descore's y grows downwards, the Xbox's upwards. */
+/* descore's y grows downwards, the Xbox's upwards. The D-pad (the menus
+ * read only it) is the third stick, read as 8-way digital. */
 static void on_stick(int index, float x, float y)
 {
-    (void)index;
-    SDL_SetAtomicInt(&stick_x, (int)(SDL_clamp(x, -1.0f, 1.0f) * 32767.0f));
-    SDL_SetAtomicInt(&stick_y, (int)(SDL_clamp(-y, -1.0f, 1.0f) * 32767.0f));
+    if (index == STICK_DPAD) {
+        unsigned d = descore_touch_dpad_dirs(x, y);
+        SDL_SetAtomicInt(&dpad, (d & DESCORE_DPAD_UP ? XB_DPAD_UP : 0) | (d & DESCORE_DPAD_DOWN ? XB_DPAD_DOWN : 0) |
+                                (d & DESCORE_DPAD_LEFT ? XB_DPAD_LEFT : 0) | (d & DESCORE_DPAD_RIGHT ? XB_DPAD_RIGHT : 0));
+        return;
+    }
+    SDL_SetAtomicInt(index == STICK_RIGHT ? &rstick_x : &stick_x, (int)(SDL_clamp(x, -1.0f, 1.0f) * 32767.0f));
+    SDL_SetAtomicInt(index == STICK_RIGHT ? &rstick_y : &stick_y, (int)(SDL_clamp(-y, -1.0f, 1.0f) * 32767.0f));
 }
 
 static void set_button(int button, float x, float y, float w, float h)
@@ -98,11 +118,12 @@ static void set_button(int button, float x, float y, float w, float h)
         descore_touch_set_button(button, x, y, w, h, &key, 1, false);
 }
 
-/* The stick bottom left with LT above it; A, X, B, Y where the pad has
- * them (A at the bottom) bottom right with RT above them; MENU top left
- * with WHITE below it, START top right with BLACK below it (White left of
- * Black, as on the pad). Sizes follow the screen height and the Touch
- * size setting. */
+/* The left stick bottom left with LT above it; the D-pad (the menus read
+ * only it) and the right stick along the bottom; A, X, B, Y where the pad
+ * has them (A at the bottom) bottom right with RT above them; MENU top
+ * left with WHITE below it, START top right with BLACK below it (White
+ * left of Black, as on the pad). Sizes follow the screen height and the
+ * Touch size setting. */
 static void layout(int width, int height)
 {
     float w = (float)width, h = (float)height;
@@ -122,8 +143,21 @@ static void layout(int width, int height)
     float row2 = m + c * 0.6f + c * 0.45f;
 
     descore_touch_set_screen_size(width, height);
-    descore_touch_set_stick(0, m + r * 1.15f, h - m - r * 1.15f, r, on_stick);
-    descore_touch_set_stick_style(0, DESCORE_TOUCH_STICK_ANALOG);
+    descore_touch_set_stick(STICK_LEFT, m + r * 1.15f, h - m - r * 1.15f, r, on_stick);
+    descore_touch_set_stick_style(STICK_LEFT, DESCORE_TOUCH_STICK_ANALOG);
+    /* The D-pad and the right stick along the bottom between the left stick
+     * and the face buttons, as on the pad (D-pad left of the right stick),
+     * a little smaller than the left stick, and no larger than leaves a gap
+     * between them at the largest Touch size. */
+    {
+        float left = m + r * 2.3f + gap, right = cx - c * 1.6f - gap;
+        float span = right - left;
+        float r2 = SDL_min(r * 0.85f, span * 0.2f);
+        descore_touch_set_stick(STICK_DPAD, left + span * 0.28f, h - m - r2 * 1.1f, r2, on_stick);
+        descore_touch_set_stick_style(STICK_DPAD, DESCORE_TOUCH_STICK_DPAD);
+        descore_touch_set_stick(STICK_RIGHT, left + span * 0.72f, h - m - r2 * 1.1f, r2, on_stick);
+        descore_touch_set_stick_style(STICK_RIGHT, DESCORE_TOUCH_STICK_ANALOG);
+    }
 
     set_button(BUTTON_A, cx - c * 0.5f, cy + c * 0.55f, c, c);
     set_button(BUTTON_Y, cx - c * 0.5f, cy - c * 1.55f, c, c);
@@ -170,6 +204,9 @@ static void release_all(void)
     SDL_SetAtomicInt(&held, 0);
     SDL_SetAtomicInt(&stick_x, 0);
     SDL_SetAtomicInt(&stick_y, 0);
+    SDL_SetAtomicInt(&rstick_x, 0);
+    SDL_SetAtomicInt(&rstick_y, 0);
+    SDL_SetAtomicInt(&dpad, 0);
 }
 
 /* ── JNI (TouchControlsView) ─────────────────────────────────────────── */

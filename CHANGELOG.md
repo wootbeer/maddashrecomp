@@ -5,7 +5,8 @@
 ### Added
 
 - Android (64-bit ARM, Android 11+, Vulkan): builds from the same code, with
-  touch controls (labelled with the Xbox pad's buttons), custom GPU drivers
+  touch controls (both sticks, the D-pad for the menus, and the pad's
+  buttons, labelled with their Xbox names), custom GPU drivers
   such as Turnip (Options > Advanced > GPU driver), the game's busiest
   threads kept on the phone's fast cores, and Mali GPUs handled as in Orta
   Recomp (draws no longer wait behind pipelines the driver never finishes),
