@@ -991,6 +991,10 @@ static uint32_t async_skipped;
 static uint32_t pic_draws, pic_novert, pic_nopipe;
 static bool pic_bad;        /* the picture left out half its draws or more (for the log) */
 static uint32_t pic_building;   /* draws it left out while their pipelines are made */
+/* The same, counted here: async_skipped is the log's, emptied by
+ * mdr_gfx_take_vsh_counts at any time, which made this frame's count wrap
+ * below 0 (the picture then held back as if building, a hitch). */
+static uint32_t pic_skipped;
 static bg_job *bg_todo, *bg_done;
 static uint32_t bg_ntodo, bg_cap_todo, bg_ndone, bg_cap_done;
 static uint32_t pipe_gen;                 /* the quality settings pipelines are made for */
@@ -4381,8 +4385,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
         }
         F = f;
     }
-    uint32_t skipped0 = async_skipped;
-    pic_draws = pic_novert = pic_nopipe = 0;
+    pic_draws = pic_novert = pic_nopipe = pic_skipped = 0;
     for (uint32_t k = 0; k < F->ncmds; k++)
         pic_draws += F->cmds[k].kind == CMD_DRAW;
     upload_frame(cmd);
@@ -4596,6 +4599,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                  * a particle effect's ran the RP6 out of memory): a draw
                  * without the CPU's vertices waits for its program's own. */
                 async_skipped++;
+                pic_skipped++;
                 note_building();
                 continue;
             }
@@ -4604,6 +4608,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 SDL_GPUShader *sf = NULL;
                 if (target_redrawn(cur_target)) {
                     async_skipped++;
+                    pic_skipped++;
                     note_building();
                     continue;               /* until its own setup's pipeline is made */
                 }
@@ -4623,6 +4628,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                     if (!pipeline_failed(&ps))
                         bg_ask_urgent(&ps);
                     async_skipped++;
+                    pic_skipped++;
                     note_building();
                     continue;               /* left out until its pipeline is made */
                 }
@@ -4795,7 +4801,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
     {   /* A picture that left out much of its frame (the owner's flashes:
          * a cyan frame, the scene as flat shapes, interpolating only):
          * how many draws, and why. */
-        uint32_t building = async_skipped - skipped0, out = building + pic_novert + pic_nopipe;
+        uint32_t building = pic_skipped, out = building + pic_novert + pic_nopipe;
         pic_building = building;
         static uint64_t win;
         static uint32_t logs;

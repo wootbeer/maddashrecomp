@@ -10,6 +10,9 @@
 
 ### Fixed
 
+- A short hitch, now and then, while the game's first scenes were still
+  being prepared for your graphics card: a counter went below zero and
+  held the picture back.
 - Local multiplayer: players 2-4's button changes and the player
   assignment are kept when the settings are saved (they went back to what
   was saved before as the menu closed); Assign players highlights the
