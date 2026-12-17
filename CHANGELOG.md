@@ -8,8 +8,10 @@
   touch controls (labelled with the Xbox pad's buttons), custom GPU drivers
   such as Turnip (Options > Advanced > GPU driver), the game's busiest
   threads kept on the phone's fast cores, and Mali GPUs handled as in Orta
-  Recomp (draws no longer wait behind pipelines the driver never finishes).
-  Not tested on a device yet.
+  Recomp (draws no longer wait behind pipelines the driver never finishes),
+  and Lossless Scaling frame generation with your own Lossless.dll
+  (experimental; the DLL chosen is copied into the app). Not tested on a
+  device yet.
 
 - `--data-dir DIR` (also `--save-dir`) and `--log-dir DIR`: the settings,
   saves, caches and imported game files, or the logs, in another folder for

@@ -305,11 +305,11 @@ if(EXISTS "${MDR_GEN_DIR}/recomp_dispatch.c")
     # SDK's or the system's. Without any, the game builds without it.
     set(MDR_SPIRV_HEADERS "" CACHE PATH "Folder holding spirv/unified1/spirv.hpp (SPIRV-Headers' include)")
     set(MDR_SPIRV_FOUND "")
-    # Not on Android: on the RP6 (Adreno 740) it took the GPU 40-68 ms a
-    # frame at 1080p, more with a smaller flow scale (android/PLAN.md).
+    # Android too, as BattleTanx: GA Recompiled's (experimental there: on the
+    # RP6's Adreno 740 driver Orta Recomp measured 40-68 ms a frame at 1080p).
     foreach(dir "${MDR_SPIRV_HEADERS}" "${CMAKE_CURRENT_SOURCE_DIR}/external/SPIRV-Headers/include"
                 "$ENV{VULKAN_SDK}/include" "$ENV{VULKAN_SDK}/Include" "/usr/include")
-        if(NOT ANDROID AND NOT MDR_SPIRV_FOUND AND dir AND EXISTS "${dir}/spirv/unified1/spirv.hpp")
+        if(NOT MDR_SPIRV_FOUND AND dir AND EXISTS "${dir}/spirv/unified1/spirv.hpp")
             set(MDR_SPIRV_FOUND "${dir}")
         endif()
     endforeach()
@@ -326,8 +326,6 @@ if(EXISTS "${MDR_GEN_DIR}/recomp_dispatch.c")
         target_sources(mdr_host PRIVATE src/gfx/lsfg_present.cpp)
         target_compile_definitions(mdr_host PUBLIC MDR_HAVE_LSFG=1)
         target_link_libraries(mdr_host PUBLIC lsfg)
-    elseif(ANDROID)
-        message(STATUS "Mad Dash Recomp: no Lossless Scaling frame generation on Android")
     else()
         message(STATUS "Mad Dash Recomp: no SPIR-V headers (run git submodule update --init, or set MDR_SPIRV_HEADERS); "
                        "building without Lossless Scaling frame generation")

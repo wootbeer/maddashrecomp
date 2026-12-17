@@ -99,10 +99,12 @@ static const int cheats_items[] = { ITEM_CHARS, ITEM_LEVELS, ITEM_BACK };
 /* Android's on-screen controls (src/android/touch_controls.c). */
 static const int touch_items[] = { ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_BACK };
 #ifdef __ANDROID__
-/* No Lossless Scaling on Android (CMakeLists.txt): frame generation is Off
- * or our interpolation, and there is no Lossless.dll to choose. */
-static const int advanced_game[] = { ITEM_INTERP, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV, ITEM_ABOUT, ITEM_BACK };
-static const int advanced_launcher[] = { ITEM_INTERP, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV, ITEM_ABOUT, ITEM_BACK };
+/* As on PC, with the GPU driver line (Lossless.dll: the one chosen is
+ * copied into the app, take_picked_dll). */
+static const int advanced_game[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV,
+                                     ITEM_ABOUT, ITEM_BACK };
+static const int advanced_launcher[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPUDRV,
+                                         ITEM_ABOUT, ITEM_BACK };
 #else
 static const int advanced_game[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_ABOUT, ITEM_BACK };
 static const int advanced_launcher[] = { ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_VSH, ITEM_FVF, ITEM_FPS, ITEM_GPU,
@@ -310,12 +312,40 @@ static void take_picked_driver(void)
 #endif
 }
 
+#ifdef __ANDROID__
+/* Android's picker answers with a content:// link, which the frame
+ * generator (it opens a file) cannot read: the DLL is copied into the
+ * app's own lossless_scaling/Lossless.dll, where it looks first. */
+static bool copy_dll_in(const char *from, char *to, size_t len)
+{
+    size_t size = 0;
+    void *data = SDL_LoadFile(from, &size);
+    bool ok = false;
+
+    snprintf(to, len, "%slossless_scaling", mdr_data_dir());
+    SDL_CreateDirectory(to);
+    snprintf(to, len, "%slossless_scaling/Lossless.dll", mdr_data_dir());
+    if (data && size)
+        ok = SDL_SaveFile(to, data, size);
+    SDL_Log("overlay: Lossless.dll %s (%zu bytes)%s%s", ok ? "copied into the app" : "not copied", size,
+            ok ? "" : ": ", ok ? "" : SDL_GetError());
+    SDL_free(data);
+    return ok;
+}
+#endif
+
 static void take_picked_dll(void)
 {
     take_picked_driver();
     if (SDL_GetAtomicInt(&dll_picked)) {
+        char path[MDR_PATH_MAX];
         SDL_SetAtomicInt(&dll_picked, 0);
-        SDL_strlcpy(mdr_settings_get()->lsfg_dll, picked_dll, sizeof mdr_settings_get()->lsfg_dll);
+        SDL_strlcpy(path, picked_dll, sizeof path);
+#ifdef __ANDROID__
+        if (!copy_dll_in(picked_dll, path, sizeof path))
+            path[0] = 0;
+#endif
+        SDL_strlcpy(mdr_settings_get()->lsfg_dll, path, sizeof mdr_settings_get()->lsfg_dll);
         dirty = true;
         mdr_settings_save();
     }

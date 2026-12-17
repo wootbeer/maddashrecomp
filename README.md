@@ -97,7 +97,9 @@ it wants a screen that fast. It needs your own copy of
 `lossless_scaling` next to the settings, or chosen with the Lossless.dll
 line. **LS mode** Performance is lighter on the GPU and rougher in fast
 motion. Turning Lossless Scaling on or off takes effect at the next start.
-Experimental. Nothing from Lossless Scaling is in this repository or a
+On Android, choose your `Lossless.dll` (copied from your PC) with the
+Lossless.dll line: it is copied into the app; phone GPUs may be too slow
+for it. Experimental. Nothing from Lossless Scaling is in this repository or a
 release.
 
 ## Steam Deck / Linux

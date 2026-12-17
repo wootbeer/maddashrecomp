@@ -100,7 +100,9 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    Xbox names; actions unknown). The game files: the in-game picker (the
    owner chose it over descore's launcher). Turnip via libadrenotools;
    Mali: Orta's fs_wait/fs_no_in_place/bg_watch; fast cores:
-   android_perf.c (GunValkyrie's, from Worms). Lossless Scaling: PC only.
+   android_perf.c (GunValkyrie's, from Worms). Lossless Scaling built there
+   too (as BattleTanx's): a picked DLL (content://) is copied to
+   lossless_scaling/Lossless.dll (overlay.c take_picked_dll).
 
 ## Testing
 

@@ -53,7 +53,12 @@ After a crash the next start offers to share the log; it can be shared any time 
 long-pressing the app icon, **Share log**.
 
 Not yet on Android: a test on a device (it builds), the touch buttons' actions (they are
-labelled with the Xbox pad's names), and Lossless Scaling's frame generation.
+labelled with the Xbox pad's names).
+
+Lossless Scaling's frame generation is in (experimental, as on PC): copy `Lossless.dll` from
+your PC to the device, then Options > Advanced > Lossless.dll picks it, and it is copied into
+the app. On the RP6's stock Adreno driver Orta Recomp measured 40-68 ms a frame at 1080p, too
+slow for 120 fps; a custom driver (Turnip) may do better.
 
 ## Release build
 
