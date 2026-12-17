@@ -52,8 +52,8 @@ menu's Quit closes the app. Saves and settings are in the app's storage too.
 After a crash the next start offers to share the log; it can be shared any time by
 long-pressing the app icon, **Share log**.
 
-Not yet on Android: a test on a device (it builds), the touch buttons' actions (they are
-labelled with the Xbox pad's names).
+Tested on a Retroid Pocket 6 (stock driver): a race at a steady 60 fps. Not yet: the touch
+buttons' actions (they are labelled with the Xbox pad's names).
 
 Lossless Scaling's frame generation is in (experimental, as on PC): copy `Lossless.dll` from
 your PC to the device, then Options > Advanced > Lossless.dll picks it, and it is copied into

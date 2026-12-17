@@ -95,7 +95,9 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    needed for now.
 8. Android (`android/`): builds (gradlew assembleDebug; the cloud has the
    SDK in /opt/android-sdk, NDK 28.2, CMake 3.31.6, and
-   external/libadrenotools' nested submodule). Not yet run on a device.
+   external/libadrenotools' nested submodule). On the owner's RP6 (Adreno
+   740, stock driver): Tiki Village at 60 fps, dips only while loading;
+   performance hints on. Icons from tools/make_icon.py.
    Touch buttons labelled A B X Y LT RT White Black Start (the owner chose
    Xbox names; actions unknown). The game files: the in-game picker (the
    owner chose it over descore's launcher). Turnip via libadrenotools;

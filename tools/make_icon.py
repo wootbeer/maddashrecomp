@@ -1,6 +1,9 @@
 """Draws the app icon: an orange paw print with a dark outline.
 
-    python tools/make_icon.py        writes icons/app.png and icons/app.ico
+    python tools/make_icon.py        writes icons/app.png and icons/app.ico, and
+                                     the Android launcher icons (android/app/src/
+                                     main/res: the adaptive icon's foreground, and
+                                     the old square one)
 
 Our own drawing (paths below), so the icon carries nothing from the game.
 Needs Pillow.
@@ -9,7 +12,12 @@ import os
 from PIL import Image, ImageDraw, ImageFilter
 
 S = 1024                                    # drawing size; scaled down after
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "icons")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+OUT = os.path.join(ROOT, "icons")
+RES = os.path.join(ROOT, "android", "app", "src", "main", "res")
+# The Android icon's background (res/values/ic_launcher_background.xml says
+# the same): a deep purple, as the game's menus.
+BACKGROUND = (43, 22, 64, 255)
 
 
 import math
@@ -64,11 +72,26 @@ def draw(size_px):
     return img.resize((size_px, size_px), Image.LANCZOS)
 
 
+def android_icons():
+    """The adaptive icon's foreground (432 px, 108 dp at xxxhdpi): the paw in
+    the middle 60%, inside the 66% every launcher's mask shows. The old
+    square icon (144 px, xxhdpi): the paw on the background colour."""
+    fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+    paw_px = int(432 * 0.60)
+    fg.alpha_composite(draw(paw_px), ((432 - paw_px) // 2, (432 - paw_px) // 2))
+    fg.save(os.path.join(RES, "drawable-nodpi", "ic_launcher_foreground.png"))
+    sq = Image.new("RGBA", (144, 144), BACKGROUND)
+    sq.alpha_composite(draw(120), (12, 12))
+    sq.convert("RGB").save(os.path.join(RES, "mipmap-xxhdpi", "ic_launcher.png"))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     big = draw(256)
     big.save(os.path.join(OUT, "app.png"))
     big.save(os.path.join(OUT, "app.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    if os.path.isdir(RES):
+        android_icons()
 
 
 if __name__ == "__main__":

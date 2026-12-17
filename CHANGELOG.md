@@ -10,8 +10,8 @@
   threads kept on the phone's fast cores, and Mali GPUs handled as in Orta
   Recomp (draws no longer wait behind pipelines the driver never finishes),
   and Lossless Scaling frame generation with your own Lossless.dll
-  (experimental; the DLL chosen is copied into the app). Not tested on a
-  device yet.
+  (experimental; the DLL chosen is copied into the app), and its own icon
+  (the paw). Tested on a Retroid Pocket 6: a race at a steady 60 fps.
 
 - `--data-dir DIR` (also `--save-dir`) and `--log-dir DIR`: the settings,
   saves, caches and imported game files, or the logs, in another folder for
