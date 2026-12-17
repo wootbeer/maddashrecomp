@@ -26,6 +26,9 @@
   assignment are kept when the settings are saved (they went back to what
   was saved before as the menu closed); Assign players highlights the
   player whose turn it is.
+- Linux and Steam Deck: the windows show the app's paw icon (Windows and
+  Android already did), and the download has `MadDashRecomp.png` for a
+  Steam shortcut.
 - `xbox_kernel.log` is written next to `maddashrecomp.log` (the data
   folder, or `--log-dir`), not in whatever folder the game was started
   from.

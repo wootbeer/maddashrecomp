@@ -24,6 +24,7 @@
 #include "mdr_commit.h"
 #include "assets.h"
 #include "config.h"
+#include "app_icon.h"
 #include "setup_ui.h"
 #include "gfx/overlay.h"
 #include "sha256.h"
@@ -448,6 +449,7 @@ static bool run_launcher(mdr_config *cfg, mdr_game_check *check, bool *have_game
         SDL_Log("launcher: no window (%s); starting the game", SDL_GetError());
         return *have_game;
     }
+    mdr_set_window_icon(win);
     SDL_SetRenderVSync(ren, 1);
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, MDR_OVERLAY_W, MDR_OVERLAY_H);
     SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);

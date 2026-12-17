@@ -5,6 +5,7 @@
  */
 
 #include "setup_ui.h"
+#include "app_icon.h"
 
 #include "sha256.h"
 
@@ -196,6 +197,8 @@ bool mdr_setup_run(mdr_config *cfg, mdr_game_check *check, SDL_Window *window, S
     if (!SDL_CreateWindowAndRenderer(WINDOW_TITLE, 640, 360, 0, &u.window, &u.renderer))
 #endif
         SDL_Log("setup: no window (%s); dialogs will be parentless", SDL_GetError());
+    if (!u.borrowed)
+        mdr_set_window_icon(u.window);
     SDL_strlcpy(title, u.window ? SDL_GetWindowTitle(u.window) : WINDOW_TITLE, sizeof title);
     draw(&u, -1);
 

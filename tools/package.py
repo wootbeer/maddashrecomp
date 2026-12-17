@@ -77,6 +77,8 @@ def main():
         check_glibc(stripped)
         files = [(stripped, exe)]
     files += [(os.path.join(ROOT, n), n) for n in ("README.md", "CHANGELOG.md", "COPYING")]
+    if not windows:                     # the icon, for a Steam shortcut or a desktop entry
+        files.append((os.path.join(ROOT, "icons", "app.png"), "MadDashRecomp.png"))
     files += [(os.path.join(ROOT, "licenses", n), f"licenses/{n}")
               for n in sorted(os.listdir(os.path.join(ROOT, "licenses")))]
 

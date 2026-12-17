@@ -4,6 +4,7 @@
 
 #include "audio/mixer.h"
 #include "config.h"
+#include "app_icon.h"
 #include "input_map.h"
 #include "gfx/overlay.h"
 
@@ -3166,8 +3167,10 @@ static bool init_here(int width, int height)
         /* In front and with the focus: a run started by the program before
          * it (src/guest/relaunch.c) came up behind or unfocused on Windows,
          * and SDL hands gamepads only to the focused window. */
-        if (window)
+        if (window) {
+            mdr_set_window_icon(window);
             SDL_RaiseWindow(window);
+        }
     }
     if (window && SDL_ClaimWindowForGPUDevice(dev, window))
         have_swapchain = true;

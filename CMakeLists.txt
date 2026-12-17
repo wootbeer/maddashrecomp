@@ -90,6 +90,7 @@ else()
 endif()
 target_sources(MadDashRecomp PRIVATE
     src/main.c
+    src/app_icon.c
     src/config.c
     src/input_map.c
     src/assets.c

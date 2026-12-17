@@ -109,7 +109,8 @@ release.
   put your disc image next to the executable before the first launch and it
   is imported automatically.
 - Then add `MadDashRecomp` to Steam as a non-Steam game to play in Gaming
-  Mode; the launcher and the F1 menu work with the Deck's controls (View +
+  Mode (its Properties can take `MadDashRecomp.png`, next to it, as the
+  icon); the launcher and the F1 menu work with the Deck's controls (View +
   Menu opens the menu in game).
 
 ## Reporting Issues
