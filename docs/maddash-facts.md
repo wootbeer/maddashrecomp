@@ -135,8 +135,8 @@ default.xbe's (the only one recognised).
   n = mix bin n) in DSBUFFERDESC (+16, `dwMixBinMask`), DSSTREAMDESC (+20)
   and SetMixBins; a 3D voice always gets 0x7C0, mask 0 a default by channel
   count (table 0x0028BF68: mono 0x3F, stereo 0x3). The light HRTF
-  (`DirectSoundUseLightHRTF`; pairs at 0x0028C118, azimuth only). The
-  stream vtable is 0x002BE5A8.
+  (`DirectSoundUseLightHRTF`; pairs at 0x0028C118, azimuth only; see
+  "Sound mixing"). The stream vtable is 0x002BE5A8.
 - The game: one ADPCM buffer per sound (DSBUFFERDESC built at 0x00153B87),
   music streams (DirectSoundCreateStream at 0x001512BC, 3 packets), the DSP
   image `soundBins\dsstdfx.bin`, two I3DL2 listener presets.
@@ -270,10 +270,130 @@ default.xbe's (the only one recognised).
   dev+0x400) and the ring wraps with a jump (MakeSpace 0x00240810):
   pb_catch_up reads across both.
 
-## Sound mixing
+## Sound mixing (DSOUND 3936, what the mixer follows)
 
-- 3D voices (buffers and DSSTREAMCAPS_CTRL3D streams: the ambience and
-  most effects) get mixbins 6-9 (XTLK_FL/FR/BL/BR) and 10 (I3DL2); the
-  mixer takes 6-9 as the corner speakers. Mono 2D voices default to all
-  six speakers (0x0028BF68); on stereo output a voice with both front bins
-  plays from those only.
+- Default mixbins (0x00283162): a DSBCAPS_CTRL3D voice always 0x7C0
+  (bins 6-10); mask 0 by the wave format's channel count only (table
+  0x0028BF68: mono 0x3F, all six speakers; stereo 0x3), whatever the
+  speaker setting. On stereo output the Xbox's fold (below) puts a mono
+  2D voice's centre and backs into each side too (+7.7 dB over the front
+  pair alone); our mixer no longer plays such voices from the front pair
+  only.
+- Default headroom (0x00283AF3, buffers and streams alike, as 4134's):
+  0 for a 3D voice (flags 0x10) or flags 0x82000, else 600 mB. Bink's
+  stereo buffer (flags 0xA0) sets 0 itself (SetHeadroom); the game's one
+  mono 2D sound keeps the 600.
+- Mixbin headroom: the APU set-up (0x002857DC) calls
+  CMcpxAPU_SetMixBinHeadroom (0x002850FA, APU method 0x200 + 4 bin) with
+  1 for bins 0-30 and 0 for 31: every bin halved. The game never calls
+  it.
+- Pitch: XAudioCalculatePitch (0x00289ED2, 0x00289E68) is 4134's: 4096
+  log2(hz x (1 / 48000.0f)), rounded to nearest; 48000 -> 0, 0 -> -32767.
+- The listener: one SetAllParameters (0x00153EB0, at sound start-up): the
+  origin, front (1, 0, 0), top (0, 0, -1), velocity 0, distance, rolloff
+  and Doppler factors 1. No other listener call is linked: the game
+  places its sounds relative to the camera itself (buffer and stream
+  SetPosition). No source velocity, cone, min/max distance or mode
+  setter is linked either (min 1, max 1e9, mode normal).
+- A 3D voice's commit (0x002877E7, by dirty bits):
+  - 0x00286466: position less the listener's (as it is if head-relative),
+    normalised in place by 0x00285E53, its length (double) the distance;
+  - 0x002864BD: dot products with the listener's front, right and top;
+    right = top x front, computed in CMcpxAPU_Commit3dSettings
+    (0x00284D94), not normalised. Azimuth 45 |x| / |f| when |f| > |x|,
+    else 90 - 45 |f| / |x| (0 when both are 0), 180 less it behind,
+    negative to the left; elevation the same from |u| against
+    sqrt(f^2 + x^2), negative below; both 0 at distance 0;
+  - 0x002866AF: the distance volume (rolloff the listener's only):
+    0 within min, -2000 log10 (d / min x rolloff) below max,
+    -2000 log10 ((max / min - 1) rolloff + 1) from max on; truncated
+    (_ftol 0x001F6BC4), above 0 -> 0, held at -10000;
+  - 0x00286746, 0x002867E9: the cone (360/360 by default: 0);
+  - 0x0028689C: with a surround (low word 2) or AC-3 (0x10000, not
+    0x80000000) speaker setting, the back share
+    b = (|az| / 90 - 1)(1 - |el| / 90) + 0.5, held to 0..1, then if the
+    distance x the listener's distance factor is under 0.5,
+    0.5 + (b - 0.5) d / 2; front 1000 log10 (1 - b), back 1000 log10 b
+    (0x00285DDC: x - 0.5 rounded, one up if negative), held to -10000..0;
+    b <= 0: front 0, back -10000; b >= 1 the other way. Other speaker
+    settings: front 0, back -10000;
+  - 0x00286A36: Doppler, 1 - doppler x distance factor / 342 x (source
+    velocity - listener's) . direction, the speed held to 341, the ratio
+    to 10: always 1 in Mad Dash;
+  - 0x0028812E: the I3DL2 source levels (DSI3DL2BUFFER): direct = lDirect
+    + obstruction and occlusion terms; room = lRoom + occlusion -
+    listener room rolloff x source room rolloff x 2000 log10 d (d > 1);
+    filter words for the direct and room paths from the HF levels. Mad
+    Dash sets only lRoom, and its presets' room rolloff is 0.
+  - 0x00286B02: the light HRTF (below) to the APU.
+- Per-bin volumes (0x002860C0): each bin's volume + the buffer's volume
+  less its headroom; for a 3D voice + distance + cone, then by slot
+  (the voice's bins in ascending order: 6, 7, 8, 9, 10): slots 0 and 2
+  + direct + front share, slots 1 and 3 + direct + back share, slot 4
+  (the I3DL2 send) + room. Held to 0, then x 64 / 100 into 1/64 dB, at
+  most 0xFFF. Not as 4134, which gives the front share to bins 6-7 and
+  the back to 8-9, with the explicit default order 6, 8, 7, 9 (the APU's
+  HRTF feeding the left ear to slots 0-1 and the right to 2-3). Read
+  with Mad Dash's DSP image (6 -> FL, 7 -> FR, 8 -> BL, 9 -> BR, below),
+  3936's slots would put a sound's front share in FL and BL and leave a
+  stereo console with one side; the APU's routing for 3936 is not known
+  here, so the mixer keeps the front share on FL/FR and the back on
+  BL/BR (only 5.1 has a back share at all).
+- The light HRTF (DirectSoundUseLightHRTF 0x00282F94 stores
+  CSensaura3d_GetLiteHRTFFilterPair 0x00287BF5 at 0x0028D79C, called
+  through 0x00285F28): a = |az| + 1.5 truncated, down to a multiple of 3,
+  out of 0..180 -> 0; with surround or AC-3, above 90 -> 180 - a; pair
+  (180 - a) / 3 of 64 bytes at 0x0028C118; for az >= 0 the first entry
+  is channel A (sent first), else the second. The elevation is passed but
+  not used. 0x00286B02 writes word k of 0x400-0x438 as A[2k] | B[2k] << 8
+  | A[2k+1] << 16 | B[2k+1] << 24, then 0x43C: A[30] | B[30] << 8 and
+  the first entry's byte 31 << 25, negated for az < 0 (delay in s6.9).
+  The bytes are the chip's minifloats, as in GunValkyrie's 4134 (sign
+  0x80, 3 exponent bits, 4 mantissa; m or (16 + m) << (e - 1) in
+  2048ths). Read as sign and magnitude (our earlier reading) the far ear
+  came out louder, mirroring every 3D sound: the menus' ambience was 14
+  dB right-heavy, now 5 dB left-heavy, at about 5 dB less level.
+- The DSP image (soundBins/dsstdfx.bin, tools/dsp_image.py): 7 effects,
+  3000 code words, 2616 state words. Effect 0 the I3DL2 reverb, the same
+  code and state size as GunValkyrie's 4134 image (1211 code words, 554
+  state, scratch 0x5CC60): input bin 10, output bins 6-9. Effect 1 a
+  crosstalk canceller from bins 6-9 to FL, FR, BL, BR; effects 2-6 FX
+  sends only (bins 12, 14, 15, 20, 21 reach the speakers; the game sends
+  to none). tools/dsp_chain.py: bins 0-5 pass at unity (no front-to-back
+  copy); bin 6 -> FL 1.0, bin 7 -> FR 1.0, bin 8 -> BL, bin 9 -> BR, no
+  centre or LFE. The crosstalk is y_L[n] = x_L[n] - g y_R[n - 11] and the
+  same the other way, per pair (6-7, 8-9), g = 490734 / 2^23 = 0.0585
+  (-24.7 dB): impulse response -0.0585 at 11 samples, +g^2 at 22. On
+  random input it matches that to 2e-6 except each frame's first sample,
+  whose cross term differs (at most g x the level; not a fixed delay or
+  gain; not modelled). g is not among effect 1's state words as a literal
+  and DirectSound writes no state but effect 0's.
+- The I3DL2 commit (CMcpxAPU_Commit3dSettings 0x00284D94): sets
+  0x0028C000 = 0x108, reads effect 0's state words 0-0x45 (0x118 bytes,
+  0x00285CBC) into a buffer, calls 0x002882F5(listener, buffer) once
+  (__stdcall, `ret 8`; the listener the DSI3DL2LISTENER as the game passed
+  it, copied by CMcpxAPU_SetI3DL2Listener 0x002854FF to +0x184), sets
+  word 4 bit 2 (new settings) and writes the buffer's words 0x46 on (66,
+  0x108 bytes, 0x00285C13). 4134 converts its delay lengths twice; 3936
+  once (tools/dsp_reverb_ir.py, title 0x45530001). The conversion reads
+  only constants besides its arguments. The effect's first frame leaves
+  the state words as GunValkyrie's hand fix-ups give them, and sets word
+  4 bit 0, which the conversion does not read (tools/dsp56k_sim.py).
+  In game, under MDR_DSOUND_TRACE=1, the recompiled conversion gives the
+  Unicorn run's 66 words exactly (the boot preset).
+- The reverb (src/audio/reverb.c, GunValkyrie's) on Mad Dash's image and
+  conversion against the DSP code in tools/dsp56k_sim.py, an impulse of
+  0.5 for 0.6 s: within 4.2 steps of 2^-16 (Cave, Tiki Village) and 0.9
+  (environment 24, the boot), one 32-sample frame later than the
+  simulator. Impulse responses (tools/dsp_reverb_ir.py): boot -37 to -34
+  dB under the send, onset 7 ms, T20 1.2-1.5 s; Tiki 4.4-5.3 dB under,
+  onset 8-9.5 ms, T20 2.9-3.0 s (asked 2.91 s).
+- The stereo and mono folds: the mono EP program's coefficients (moves
+  into Y 0-4 at 0x003CB850) are 4134's, 0.5 L + 0.7071 C + 0.5 R +
+  0.3536 (Ls + Rs); the stereo one (0x003CBA50 on) loads 0.7071 twice, as
+  4134's L + 0.7071 C + 0.7071 Ls. Not run in the simulator here.
+- Gap check: the game's code calls 29 DSOUND functions, all hooked (and
+  the stream methods through CDirectSoundStream's vtable). SetEG, SetLFO
+  are not linked; CMcpxVoiceClient_SetFilter (0x00286C5F) only from the
+  I3DL2 source path. SetI3DL2Source calls seen set only lRoom (the first
+  that sets anything else is logged).

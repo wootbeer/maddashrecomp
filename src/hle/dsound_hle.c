@@ -23,11 +23,14 @@
  * Objects handed to the game are small blocks of guest memory holding a tag
  * and our ids; the game treats them as opaque interface pointers.
  *
- * The DSP effects image (the XDK's dsstdfx.bin) is accepted, not run: its
- * I3DL2 reverb is ours (src/audio/reverb.c), driven by SetI3DL2Listener
- * and each voice's I3DL2 room level, which is all Mad Dash sets (its
- * SetI3DL2Source calls give 0 for the HF levels, rolloff, obstruction and
- * occlusion). Not implemented: those four if a title sets them, 3D streams.
+ * The DSP effects image (the XDK's dsstdfx.bin) is not run as a program:
+ * its effect 0, the I3DL2 reverb, runs in C (src/audio/reverb.c) on the
+ * image's own state words and on DirectSound's own conversion of the
+ * listener (the recompiled 0x002882F5); the rest of its chain is the
+ * mixer's chain(). Each 3D voice's I3DL2 room level is its reverb send,
+ * which is all Mad Dash sets (its SetI3DL2Source calls give 0 for the HF
+ * levels, rolloff, obstruction and occlusion; a call that sets one is
+ * logged). 3D voices are placed by 3936's own rules (see "3D sound").
  *
  * MDR_DSOUND_TRACE=1 logs every call; MDR_HRTF=n sets the HRTF filters'
  * scale (below).
@@ -74,8 +77,8 @@ static uint32_t the_dsound;
 #define MAX_3D                513     /* voice ids are 1..512 */
 
 static struct {
-    float pos[3], front[3], top[3], rolloff;
-} listener = { {0, 0, 0}, {0, 0, 1}, {0, 1, 0}, 1.0f };
+    float pos[3], front[3], top[3], rolloff, distance_factor;
+} listener = { {0, 0, 0}, {0, 0, 1}, {0, 1, 0}, 1.0f, 1.0f };
 
 static struct {
     bool  used;
@@ -232,6 +235,12 @@ void sub_0028451D(void)
             mdr_voice_destroy(id);
         RETURN(16, DSERR_OUTOFMEMORY);
     }
+    /* DirectSound's default headroom (0x00283AF3, from the buffer and
+     * stream set-up alike): 0 for a 3D voice (0x10) or flags 0x82000,
+     * else 600 mB, 6 dB under the voice's volume until the game sets its
+     * own (SetHeadroom). The same rule as GunValkyrie's 4134. */
+    if (!(flags & 0x82000) && !(flags & 0x10))
+        mdr_voice_set_headroom(id, 600);
     MEM32(obj + OBJ_TAG) = TAG_BUFFER;
     if (id < MAX_3D) {
         memset(&src3d[id], 0, sizeof src3d[id]);
@@ -272,20 +281,73 @@ void sub_00283872(void) { RETURN(4, DS_OK); }
 /* ── DSP effects image ─────────────────────────────────────────────────
  * The title loads a DSP program (reverb and the like) and then reads and
  * writes its parameters by effect index. We return a descriptor whose state
- * segments are plain memory, so parameter traffic works, and record it. */
+ * segments are plain memory, so parameter traffic works, and record it.
+ * Effect 0 is the Xbox's I3DL2 reverb, which src/audio/reverb.c runs on
+ * its own state words (below); the rest of the chain is the mixer's
+ * chain(). */
 
 #define FX_COUNT       32
 #define FX_STATE_BYTES 4096
 static uint32_t fx_desc;
+
+/* Effect 0's state words, as the DSP's first frame leaves them (the
+ * part DirectSound's conversion reads: words 0-0x45), or none. */
+static uint32_t fx0_state[MDR_REVERB_STATE_WORDS];
+static bool fx0_loaded;
+
+/* The reverb's state from the image: plain words in the file (only the
+ * code is scrambled). Layout: 0x804 the code's size in words, 0x80C the
+ * states', code from 0x818 and the states after it, then the effect table
+ * (a count, a word, 32 bytes an effect: code offset and size, state offset
+ * and size, in bytes). Mad Dash's effect 0 is the same reverb as
+ * GunValkyrie's (XDK 4134): 1211 code words, 554 state words. */
+static void load_reverb(uint32_t image, uint32_t bytes)
+{
+    uint32_t code_w, state_w, tab, off, size;
+
+    if (!image || bytes < 0x818)
+        return;
+    code_w = MEM32(image + 0x804);
+    state_w = MEM32(image + 0x80C);
+    if (code_w > bytes / 4 || state_w > bytes / 4)
+        return;
+    tab = 0x818 + (code_w + state_w) * 4;
+    if (tab + 8 + 32 > bytes || MEM32(image + tab) == 0)
+        return;
+    off = MEM32(image + tab + 8 + 8);
+    size = MEM32(image + tab + 8 + 12);
+    if (size != sizeof fx0_state || off > bytes || size > bytes - off)
+        return;
+    for (int i = 0; i < MDR_REVERB_STATE_WORDS; i++)
+        fx0_state[i] = MEM32(image + off + 4 * (uint32_t)i);
+    if (!mdr_reverb_image_ok(fx0_state, MDR_REVERB_STATE_WORDS)) {
+        SDL_Log("dsound: the DSP image's effect 0 is not the reverb this build knows: no reverb");
+        return;
+    }
+    mdr_mixer_reverb_image(fx0_state);
+    /* What the effect's first frame writes before DirectSound reads it
+     * back: its 31 buffer addresses (0x10 apart) and its 14 delay lines'
+     * scratch bases, each after the last (checked against Mad Dash's
+     * image run in tools/dsp56k_sim.py; it also sets bit 0 of word 4,
+     * which the conversion does not read). */
+    for (int i = 1; i < 31; i++)
+        fx0_state[0x0b + i] = fx0_state[0x0b] + 0x10 * (uint32_t)i;
+    fx0_state[0x2a] = fx0_state[0];
+    for (int i = 1; i < 14; i++)
+        fx0_state[0x2a + 2 * i] = fx0_state[0x28 + 2 * i] + fx0_state[0x29 + 2 * i] + 1;
+    fx0_state[4] |= 1;
+    fx0_loaded = true;
+    SDL_Log("dsound: the Xbox reverb loaded from the game's DSP image");
+}
 
 /* IDirectSound_DownloadEffectsImage(pDS, pvImage, dwSize, pImageLoc, ppDesc) */
 void sub_0028382B(void)
 {
     uint32_t pp = ARG(4);
 
-    if (!fx_desc)
-        SDL_Log("dsound: DSP effects image loaded (not run: its I3DL2 reverb is the mixer's, set by SetI3DL2Listener)");
     TRACE("DownloadEffectsImage %u bytes at 0x%08x, image loc 0x%08x", ARG(2), ARG(1), ARG(3));
+    if (!fx0_loaded)
+        load_reverb(ARG(1), ARG(2));
     if (!fx_desc) {
         fx_desc = guest_alloc(8 + FX_COUNT * 32);
         if (!fx_desc)
@@ -302,15 +364,74 @@ void sub_0028382B(void)
     RETURN(20, DS_OK);
 }
 
+/* The reverb's words for a listener, by DirectSound's own conversion run
+ * as 3936's commit runs it (CMcpxAPU_Commit3dSettings, 0x00284D94): it
+ * reads the effect's state words 0-0x45 from the DSP into a buffer, calls
+ * 0x002882F5(listener, buffer) (__stdcall, `ret 8`; the listener is the
+ * DSI3DL2LISTENER as the game passed it, copied by 0x002854FF) once, and
+ * writes the buffer's words 0x46 on (66 of them) back. One conversion,
+ * where GunValkyrie's 4134 converts its delay lengths twice. */
+static uint32_t conv_buf;   /* guest memory for it: a warm reboot forgets it */
+
+static bool convert_i3dl2(uint32_t params, uint32_t *conv)
+{
+    uint32_t buf;
+    recomp_func_t fn;
+
+    if (!fx0_loaded)
+        return false;
+    fn = recomp_lookup_manual(0x002882F5u);
+    if (!fn)
+        fn = recomp_lookup(0x002882F5u);
+    if (!fn)
+        return false;
+    if (!conv_buf && !(conv_buf = guest_alloc(sizeof fx0_state)))
+        return false;
+    buf = conv_buf;
+    for (int i = 0; i < MDR_REVERB_STATE_WORDS; i++)
+        MEM32(buf + 4 * (uint32_t)i) = fx0_state[i];
+    g_esp -= 4;
+    MEM32(g_esp) = buf;
+    g_esp -= 4;
+    MEM32(g_esp) = params;
+    g_esp -= 4;
+    MEM32(g_esp) = 0;   /* return address; the callee pops it and both arguments */
+    fn();
+    for (int i = 0; i < MDR_REVERB_CONV_WORDS; i++)
+        conv[i] = MEM32(buf + 4 * (uint32_t)(MDR_REVERB_CONV_FIRST + i)) & 0xffffff;
+    return true;
+}
+
 /* ── 3D sound ─────────────────────────────────────────────────────────
- * DSBCAPS_CTRL3D buffers are placed relative to the listener: DirectSound's
- * distance model (full volume up to the minimum distance, then
- * min / (min + rolloff * (d - min)), held from the maximum distance on),
- * then the APU's per-voice HRTF filter from the game's own tables (below;
- * stereo 3D buffers are panned), on 5.1 shared between the front and back
- * speaker pairs as DirectSound does. With 3D sound off: an equal-power pan,
- * on Headphones a model head, on 5.1 a pan around the four corners. No cones or Doppler
- * (the game calls neither). Deferred settings apply at once. */
+ * DSBCAPS_CTRL3D buffers and streams, placed as Mad Dash's DirectSound
+ * (XDK 3936) does. The game calls DirectSoundUseLightHRTF (0x00282F94) at
+ * sound start-up, so the voice's commit (0x002877E7, then 0x00286B02)
+ * runs:
+ *  - 0x00286466: the source's position less the listener's (a
+ *    head-relative one's as it is), normalised; its length the distance;
+ *  - 0x002864BD: on the listener's axes (ahead f, right x = top x front,
+ *    up u; computed in 0x00284D94), the azimuth: 45 |x| / |f| degrees when
+ *    |f| > |x|, else 90 - 45 |f| / |x|, 180 less that behind, negative to
+ *    the left; the elevation the same way from |u| against sqrt(f^2 +
+ *    x^2), negative below; both 0 at distance 0;
+ *  - 0x002866AF: the volume by distance, rolloff the listener's: 0 dB
+ *    within the minimum distance, -2000 log10 (d / min x rolloff) below
+ *    the maximum, -2000 log10 ((max / min - 1) rolloff + 1) from it on,
+ *    truncated, held to -10000..0;
+ *  - 0x0028689C: with a surround or AC-3 speaker setting, the back pair's
+ *    share (below); otherwise all front;
+ *  - 0x00286A36: Doppler, from the source's velocity less the listener's
+ *    (342 units/s): Mad Dash sets the listener once with velocity 0
+ *    (SetAllParameters, 0x00153EB0) and links no velocity setter, so it is
+ *    1 and left out. No cones either (none linked);
+ *  - 0x0028812E: the I3DL2 source levels; with Mad Dash's settings (only
+ *    lRoom; the listener's room rolloff 0) the direct level is 0 and the
+ *    reverb send lRoom, which the mixer applies with the distance;
+ *  - 0x00286B02: the light HRTF pair for the azimuth (hrtf_filters).
+ * The listener's distance factor scales only the near-field rule below.
+ * Sound > 3D sound Off keeps the distance and pans instead (equal power;
+ * on Headphones a model head, on 5.1 around the four corners). Deferred
+ * settings apply at once. */
 
 static float fget(uint32_t va)
 {
@@ -327,25 +448,57 @@ static float fval(uint32_t v)
     return f;
 }
 
-/* Sound > 3D sound On (the default): mono 3D voices go through the Xbox's
- * own HRTF filters, as the APU placed them; Off pans them (equal power, on
- * Headphones the model head, on 5.1 around the corners). The APU's scale
- * for the taps is not known: / 512 sounded closest to the console by ear in
- * Orta Recomp; MDR_HRTF=n divides by n instead, MDR_HRTF=0 is the same as
- * Off. Mad Dash selects the light HRTF (DirectSoundUseLightHRTF), looked up
- * by CSensaura3d_GetLiteHRTFFilterPair (0x00287BF5): azimuth only, |az| +
- * 1.5 truncated to a multiple of 3 degrees (0..180, else 0), on 5.1 a sound
- * behind folded onto the front, then the pair (180 - a) / 3 of 64 bytes at
- * 0x0028C118. An entry is 31 sign-magnitude taps (the newest sample first)
- * and, in the pair's first entry, the delay in 48 kHz samples. The first
- * entry is the ear away from the sound, the second the ear facing it
- * (sent by the azimuth's sign). */
+/* DirectSound's volumes are whole hundredths of a dB. */
+static float mb_gain(int mb)
+{
+    return mb <= -10000 ? 0.0f : powf(10.0f, (float)mb / 2000.0f);
+}
+
+/* 0x00285DDC: a float to whole hundredths of a dB, as 3936 does it:
+ * x - 0.5 rounded to nearest, then one up if negative. */
+static int mb_round(float x)
+{
+    int r = (int)rintf(x - 0.5f);
+    return r < 0 ? r + 1 : r;
+}
+
+/* 0x0028689C: a power share (0..1) as a volume, 1000 log10 (share). */
+static float share_gain(float share)
+{
+    int mb;
+
+    if (share <= 0.0f)
+        return 0.0f;
+    if (share >= 1.0f)
+        return 1.0f;
+    mb = mb_round(1000.0f * log10f(share));
+    return mb_gain(mb < -10000 ? -10000 : mb > 0 ? 0 : mb);
+}
+
+/* Sound > 3D sound On (the default): mono 3D voices go through the light
+ * HRTF filters, as the APU placed them. CSensaura3d_GetLiteHRTFFilterPair
+ * (0x00287BF5): |az| + 1.5 truncated, down to a multiple of 3 (out of
+ * 0..180: 0); with a surround or AC-3 speaker setting a sound behind is
+ * folded onto the front (the speaker pairs place it); the pair
+ * (180 - a) / 3 of 64 bytes at 0x0028C118, its first entry the ear away
+ * from the sound (sent first for a source on the right, second on the
+ * left). An entry is 31 taps, newest sample first; the first entry's byte
+ * 31 is the delay in 48 kHz samples. The elevation is passed but not
+ * used. 0x00286B02 writes the pair's bytes to the APU as they are
+ * (methods 0x400-0x438 two taps of each ear a word, 0x43C tap 30 and the
+ * delay << 25, negated for a source on the left), so they are the chip's
+ * own format: a minifloat, sign 0x80, 3 bits of exponent and 4 of
+ * mantissa, m or (16 + m) << (e - 1) in 2048ths (measured on retail
+ * hardware; GunValkyrie Recomp's facts). The level is the format's own,
+ * / 2048: Mad Dash's effects chain takes the 3D bins to their corner
+ * speakers at unity (chain()). MDR_HRTF=n divides by n instead,
+ * MDR_HRTF=0 turns the filters off. */
 static float hrtf_scale(void)
 {
     static float scale = -1.0f;
     if (scale < 0.0f) {
         const char *e = getenv("MDR_HRTF");
-        scale = e ? (float)(atoi(e) > 0 ? atoi(e) : 0) : 512.0f;
+        scale = e ? (float)(atoi(e) > 0 ? atoi(e) : 0) : 2048.0f;
         if (e)
             SDL_Log("dsound: MDR_HRTF: %s %g", scale > 0.0f ? "HRTF taps /" : "off,", scale);
     }
@@ -371,32 +524,50 @@ static void hrtf_filters(float az, float scale, bool surround, float h[2][MDR_HR
         uint32_t ent = pair + 32u * (uint32_t)k;
         for (int i = 0; i < MDR_HRTF_TAPS; i++) {
             uint8_t b = MEM8(ent + (uint32_t)i);
-            h[ear][i] = (float)(b & 0x80 ? -(int)(b & 0x7F) : (int)b) / scale;
+            int e = (b >> 4) & 7, m = b & 15;
+            float v = (float)(e ? (16 + m) << (e - 1) : m) / scale;
+            h[ear][i] = b & 0x80 ? -v : v;
         }
         delay[ear] = k == 0 ? (float)(MEM8(pair + 31u) & 0x7F) : 0.0f;
     }
 }
 
-/* On 5.1, DirectSound shares a 3D voice's power between the front and
- * back speaker pairs (as Orta's 4928 does; not yet checked in 3936's code;
- * the APU's HRTF filter does left and right): the back share is (1 - |el| / 90) (|az| / 90 - 1) + 0.5, held to
- * 0..1 -- all front within 45 degrees of ahead, all back within 45 of
- * behind, even overhead. A voice nearer than half a unit (its distance
- * times the listener's distance factor and a per-buffer scale, taken as 1:
- * Orta's were 1 and the scale is internal) is drawn towards even, by half
- * its distance. Each share becomes a volume, 1000 log10 (share). */
+/* 0x0028689C, with a surround or AC-3 speaker setting: the back pair's
+ * share of the power, (|az| / 90 - 1) (1 - |el| / 90) + 0.5, held to
+ * 0..1: all front within 45 degrees of ahead, all back within 45 of
+ * behind, pulled to even by the elevation. A source nearer than half a
+ * unit (its distance times the listener's distance factor) is drawn
+ * towards even by half its distance. Each share then becomes a volume,
+ * 1000 log10 (share). (3936's per-bin volumes, 0x002860C0, give the front
+ * share to a 3D voice's first and third 3D bins and the back share to the
+ * second and fourth, where 4134 gives it to the front pair 6-7 and the
+ * back pair 8-9; with the DSP image taking 6-9 to FL, FR, BL, BR that
+ * would leave a console set to stereo without its right side, so the
+ * APU's HRTF must route those slots in a way not known here. We keep the
+ * front share on the front pair: maddash-facts.md.) */
 static float back_share(float az, float el, float d)
 {
-    float v = (1.0f - fabsf(el) / 90.0f) * (fabsf(az) / 90.0f - 1.0f) + 0.5f;
+    float v = (fabsf(az) / 90.0f - 1.0f) * (1.0f - fabsf(el) / 90.0f) + 0.5f;
     v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
     if (d < 0.5f)
         v = 0.5f + (v - 0.5f) * d * 0.5f;
     return v;
 }
 
+/* 0x002864BD's angle from a distance along an axis (a) and across it (b):
+ * 45 b / a when a > b, else 90 - 45 a / b, 0 when both are 0. */
+static float angle_of(float a, float b)
+{
+    a = fabsf(a);
+    b = fabsf(b);
+    if (a > b)
+        return 45.0f * b / a;
+    return b != 0.0f ? 90.0f - 45.0f * a / b : 0.0f;
+}
+
 static void apply_3d(int id)
 {
-    float rel[3], right[3], d, g, x = 0.0f, l, r;
+    float rel[3], right[3], d, g = 1.0f, x = 0.0f, fz = 0.0f, u = 0.0f, az = 0.0f, el = 0.0f;
     const float *f = listener.front, *t = listener.top;
 
     if (id <= 0 || id >= MAX_3D || !src3d[id].used)
@@ -409,69 +580,60 @@ static void apply_3d(int id)
     for (int k = 0; k < 3; k++)
         rel[k] = src3d[id].pos[k] - (src3d[id].mode == DS3DMODE_HEADRELATIVE ? 0.0f : listener.pos[k]);
     d = sqrtf(rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2]);
+    if (d > 0.0f)
+        for (int k = 0; k < 3; k++)
+            rel[k] /= d;
     {
         float mn = src3d[id].min_dist > 0 ? src3d[id].min_dist : 1.0f;
-        float mx = src3d[id].max_dist > mn ? src3d[id].max_dist : 1e9f;
-        float dc = d < mn ? mn : d > mx ? mx : d;
-        g = mn / (mn + listener.rolloff * (dc - mn));
+        float mx = src3d[id].max_dist > 0 ? src3d[id].max_dist : 1e9f;
+        float ro = listener.rolloff;
+        if (mn < d && ro > 0.0f) {
+            float v = mx > d ? d / mn * ro : (mx / mn - 1.0f) * ro + 1.0f;
+            int mb = (int)(-2000.0f * log10f(v));
+            g = mb > 0 ? 1.0f : mb_gain(mb < -10000 ? -10000 : mb);
+        }
     }
     mdr_voice_set_3d_distance(id, g);
-    /* Right = top x front (D3D is left-handed); head-relative uses the
-     * listener's own axes, which are the identity there. */
-    if (src3d[id].mode == DS3DMODE_HEADRELATIVE) {
-        right[0] = 1; right[1] = 0; right[2] = 0;
-    } else {
-        right[0] = t[1] * f[2] - t[2] * f[1];
-        right[1] = t[2] * f[0] - t[0] * f[2];
-        right[2] = t[0] * f[1] - t[1] * f[0];
-    }
-    if (d > 1e-6f) {
-        float n = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
-        if (n > 1e-6f)
-            x = (rel[0] * right[0] + rel[1] * right[1] + rel[2] * right[2]) / (d * n);
+    /* The listener's axes as 3936 keeps them (not normalised): right =
+     * top x front (D3D is left-handed), for head-relative sources too. */
+    right[0] = t[1] * f[2] - t[2] * f[1];
+    right[1] = t[2] * f[0] - t[0] * f[2];
+    right[2] = t[0] * f[1] - t[1] * f[0];
+    x = rel[0] * right[0] + rel[1] * right[1] + rel[2] * right[2];
+    fz = rel[0] * f[0] + rel[1] * f[1] + rel[2] * f[2];
+    u = rel[0] * t[0] + rel[1] * t[1] + rel[2] * t[2];
+    if (d > 0.0f) {
+        az = angle_of(fz, x);
+        if (fz < 0.0f)
+            az = 180.0f - az;
+        if (x < 0.0f)
+            az = -az;
+        el = angle_of(sqrtf(fz * fz + x * x), u);
+        if (u < 0.0f)
+            el = -el;
     }
     if (mdr_settings_get()->hrtf && hrtf_scale() > 0.0f) {
-        const float fr[3] = { 0.0f, 0.0f, 1.0f }, up[3] = { 0.0f, 1.0f, 0.0f };
-        const bool hr = src3d[id].mode == DS3DMODE_HEADRELATIVE;
-        const float *ff = hr ? fr : f, *tt = hr ? up : t;
-        float fz = 0.0f, y = 0.0f, h[2][MDR_HRTF_TAPS], delay[2];
-        float nf = sqrtf(ff[0] * ff[0] + ff[1] * ff[1] + ff[2] * ff[2]);
-        float nt = sqrtf(tt[0] * tt[0] + tt[1] * tt[1] + tt[2] * tt[2]);
-        if (d > 1e-6f && nf > 1e-6f)
-            fz = (rel[0] * ff[0] + rel[1] * ff[1] + rel[2] * ff[2]) / (d * nf);
-        if (d > 1e-6f && nt > 1e-6f)
-            y = (rel[0] * tt[0] + rel[1] * tt[1] + rel[2] * tt[2]) / (d * nt);
-        if (y > 1.0f) y = 1.0f;
-        if (y < -1.0f) y = -1.0f;
-        {
-            float az = atan2f(x, fz) * 57.2957795f, el = asinf(y) * 57.2957795f, back = 0.0f;
-            bool surround = mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND;
-            if (surround)
-                back = back_share(az, el, d);
-            hrtf_filters(az, hrtf_scale(), surround, h, delay);
-            mdr_voice_set_3d_hrtf(id, g, h, delay, sqrtf(1.0f - back), sqrtf(back));
-        }
+        bool surround = mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND;
+        float h[2][MDR_HRTF_TAPS], delay[2];
+        float back = surround ? back_share(az, el, d * listener.distance_factor) : 0.0f;
+
+        hrtf_filters(az, hrtf_scale(), surround, h, delay);
+        mdr_voice_set_3d_hrtf(id, g, h, delay, share_gain(1.0f - back), share_gain(back));
         return;
     }
-    /* Headphones (a model head) and 5.1 (around four speakers), the output
-     * setting: both need ahead or behind too. */
-    if (mdr_settings_get()->audio_out != MDR_AUDIO_STEREO) {
-        float fz = 0.0f;
-        const float fr[3] = { 0.0f, 0.0f, 1.0f };
-        const float *ff = src3d[id].mode == DS3DMODE_HEADRELATIVE ? fr : f;
-        float n = sqrtf(ff[0] * ff[0] + ff[1] * ff[1] + ff[2] * ff[2]);
-        if (d > 1e-6f && n > 1e-6f)
-            fz = (rel[0] * ff[0] + rel[1] * ff[1] + rel[2] * ff[2]) / (d * n);
-        if (mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND)
-            mdr_voice_set_3d_surround(id, g, x, fz);
-        else
-            mdr_voice_set_3d_ears(id, g, x, fz);
+    /* 3D sound Off: Headphones (a model head) and 5.1 (around four
+     * speakers) place it ahead or behind as well; else an equal-power pan. */
+    if (mdr_settings_get()->audio_out == MDR_AUDIO_HEADPHONES) {
+        mdr_voice_set_3d_ears(id, g, x, fz);
+        return;
+    }
+    if (mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND) {
+        mdr_voice_set_3d_surround(id, g, x, fz);
         return;
     }
     /* Equal-power pan: a source straight ahead is -3 dB in each ear. */
-    l = sqrtf(0.5f * (1.0f - x));
-    r = sqrtf(0.5f * (1.0f + x));
-    mdr_voice_set_3d(id, g * l, g * r);
+    x = x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x;
+    mdr_voice_set_3d(id, g * sqrtf(0.5f * (1.0f - x)), g * sqrtf(0.5f * (1.0f + x)));
 }
 
 static void apply_3d_all(void)
@@ -483,7 +645,9 @@ static void apply_3d_all(void)
 
 /* IDirectSound_SetAllParameters(pDS, pds3dl, dwApply). DS3DLISTENER:
  * dwSize, vPosition, vVelocity, vOrientFront, vOrientTop,
- * flDistanceFactor, flRolloffFactor, flDopplerFactor. */
+ * flDistanceFactor, flRolloffFactor, flDopplerFactor. Mad Dash calls it
+ * once (0x00153EB0): at the origin, ahead +x, up -z, still, each factor 1;
+ * it places its sounds relative to the camera itself. */
 void sub_00283852(void)
 {
     uint32_t l = ARG(1);
@@ -493,9 +657,15 @@ void sub_00283852(void)
             listener.front[k] = fget(l + 28 + 4 * k);
             listener.top[k] = fget(l + 40 + 4 * k);
         }
+        listener.distance_factor = fget(l + 52);
         listener.rolloff = fget(l + 56);
-        TRACE("listener pos %g %g %g front %g %g %g rolloff %g", listener.pos[0], listener.pos[1],
-              listener.pos[2], listener.front[0], listener.front[1], listener.front[2], listener.rolloff);
+        TRACE("listener pos %g %g %g velocity %g %g %g front %g %g %g top %g %g %g "
+              "distance %g rolloff %g doppler %g", listener.pos[0], listener.pos[1], listener.pos[2],
+              fget(l + 16), fget(l + 20), fget(l + 24), listener.front[0], listener.front[1],
+              listener.front[2], listener.top[0], listener.top[1], listener.top[2],
+              listener.distance_factor, listener.rolloff, fget(l + 60));
+        if (fget(l + 16) != 0.0f || fget(l + 20) != 0.0f || fget(l + 24) != 0.0f)
+            note_once("a moving listener (Doppler)");
         apply_3d_all();
     }
     RETURN(12, DS_OK);
@@ -519,13 +689,24 @@ void sub_0028388A(void)
             .density = fval(MEM32(p + 40)), .hf_reference = fval(MEM32(p + 44)),
         };
         static mdr_i3dl2 last;
+        uint32_t conv[MDR_REVERB_CONV_WORDS];
         if (memcmp(&env, &last, sizeof env) != 0)   /* rare: once per environment */
-            SDL_Log("dsound: reverb room %d hf %d decay %.2f s hf ratio %.2f reflections %d "
-                    "delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f",
-                    env.room, env.room_hf, env.decay_time, env.decay_hf_ratio, env.reflections,
-                    env.reflections_delay, env.reverb, env.reverb_delay, env.diffusion, env.density);
+            SDL_Log("dsound: reverb room %d hf %d rolloff %.2f decay %.2f s hf ratio %.2f "
+                    "reflections %d delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f",
+                    env.room, env.room_hf, env.room_rolloff, env.decay_time, env.decay_hf_ratio,
+                    env.reflections, env.reflections_delay, env.reverb, env.reverb_delay,
+                    env.diffusion, env.density);
         last = env;
-        mdr_mixer_set_i3dl2(&env);
+        if (convert_i3dl2(p, conv)) {
+            if (trace_on()) {
+                char line[66 * 7 + 1];
+                for (int i = 0; i < MDR_REVERB_CONV_WORDS; i++)
+                    snprintf(line + 7 * i, sizeof line - 7 * (size_t)i, " %06x", conv[i]);
+                TRACE("I3DL2 conversion, words 0x46 on:%s", line);
+            }
+            mdr_mixer_set_i3dl2(&env, conv);
+        } else
+            mdr_mixer_set_i3dl2(&env, NULL);
     }
     RETURN(12, DS_OK);
 }
@@ -743,8 +924,24 @@ void sub_002838E2(void)
 /* SetI3DL2Source(pBuf, pds3db, dwApply). DSI3DL2BUFFER: lDirect, lDirectHF,
  * lRoom, lRoomHF, flRoomRolloffFactor, Obstruction {lHFLevel, flLFRatio},
  * Occlusion {lHFLevel, flLFRatio}. */
+/* Only a 3D voice's levels are used (0x0028812E runs in its 3D commit;
+ * 0x002860C0 adds them to its bins only with DSBCAPS_CTRL3D). Mad Dash
+ * sets only lRoom; the first call that sets any other field is logged. */
 static void trace_i3dl2_source(const char *what, uint32_t obj, uint32_t p)
 {
+    static bool told;
+
+    if (p && !told)
+        for (uint32_t k = 0; k < 9; k++)
+            if (k != 2 && MEM32(p + 4 * k)) {
+                told = true;
+                SDL_Log("dsound: %s 0x%08x sets more than lRoom: direct %d hf %d room %d hf %d "
+                        "rolloff %.2f obstruction %d %.2f occlusion %d %.2f (only lRoom is used)",
+                        what, obj, (int32_t)MEM32(p), (int32_t)MEM32(p + 4), (int32_t)MEM32(p + 8),
+                        (int32_t)MEM32(p + 12), fval(MEM32(p + 16)), (int32_t)MEM32(p + 20),
+                        fval(MEM32(p + 24)), (int32_t)MEM32(p + 28), fval(MEM32(p + 32)));
+                break;
+            }
     if (p)
         TRACE("%s 0x%08x direct %d hf %d room %d hf %d rolloff %.2f obstruction %d %.2f "
               "occlusion %d %.2f", what, obj, (int32_t)MEM32(p), (int32_t)MEM32(p + 4),
@@ -756,8 +953,8 @@ static void trace_i3dl2_source(const char *what, uint32_t obj, uint32_t p)
 void sub_002839BF(void)
 {
     trace_i3dl2_source("buffer SetI3DL2Source", ARG(0), ARG(1));
-    if (ARG(1))
-        mdr_voice_set_i3dl2(voice_of(ARG(0)), (int32_t)MEM32(ARG(1)), (int32_t)MEM32(ARG(1) + 8));
+    if (ARG(1) && src_of(ARG(0)))
+        mdr_voice_set_i3dl2(src_of(ARG(0)), (int32_t)MEM32(ARG(1)), (int32_t)MEM32(ARG(1) + 8));
     RETURN(12, DS_OK);
 }
 
@@ -880,6 +1077,9 @@ void sub_0028470F(void)
         RETURN(8, DSERR_OUTOFMEMORY);
     }
     s->obj = obj;
+    /* the default headroom, by the stream's flags (as a buffer's, above) */
+    if (!(MEM32(desc) & 0x82000) && !(MEM32(desc) & 0x10))
+        mdr_voice_set_headroom(s->voice, 600);
     s->max_packets = MEM32(desc + 4) ? MEM32(desc + 4) : 1;
     if (s->max_packets > STREAM_PACKETS)
         s->max_packets = STREAM_PACKETS;
@@ -1052,7 +1252,8 @@ void sub_002839F3(void)
 void sub_00283A1C(void)
 {
     trace_i3dl2_source("stream SetI3DL2Source", ARG(0), ARG(1));
-    if (ARG(1) && stream_of(ARG(0)))
+    if (ARG(1) && stream_of(ARG(0)) && stream_of(ARG(0))->voice < MAX_3D &&
+        src3d[stream_of(ARG(0))->voice].used)
         mdr_voice_set_i3dl2(stream_of(ARG(0))->voice, (int32_t)MEM32(ARG(1)),
                             (int32_t)MEM32(ARG(1) + 8));
     RETURN(12, DS_OK);
@@ -1066,10 +1267,12 @@ void mdr_dsound_reboot(void)
     mdr_mixer_drop_voices();
     the_dsound = 0;
     fx_desc = 0;
+    conv_buf = 0;
     memset(src3d, 0, sizeof src3d);
     memset(streams, 0, sizeof streams);
     listener.pos[0] = listener.pos[1] = listener.pos[2] = 0.0f;
     listener.front[0] = 0.0f; listener.front[1] = 0.0f; listener.front[2] = 1.0f;
     listener.top[0] = 0.0f; listener.top[1] = 1.0f; listener.top[2] = 0.0f;
     listener.rolloff = 1.0f;
+    listener.distance_factor = 1.0f;
 }

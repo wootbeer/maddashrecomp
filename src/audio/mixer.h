@@ -27,6 +27,13 @@ enum {
     MDR_BIN_BACK_LEFT = 4,
     MDR_BIN_BACK_RIGHT = 5,
     MDR_BIN_SPEAKERS = 6,
+    /* The 3D bins (DSMIXBIN_3D_*), where DirectSound puts a 3D voice by
+     * default and the reverb writes; the DSP's effects chain takes them to
+     * the speakers (mixer.c, chain()). */
+    MDR_BIN_3D_FRONT_LEFT = 6,
+    MDR_BIN_3D_FRONT_RIGHT = 7,
+    MDR_BIN_3D_BACK_LEFT = 8,
+    MDR_BIN_3D_BACK_RIGHT = 9,
     MDR_BIN_I3DL2 = 10,         /* the I3DL2 reverb send */
 };
 
@@ -82,7 +89,11 @@ void mdr_voice_set_loop_region(int id, uint32_t start, uint32_t length);
 void mdr_voice_set_volume(int id, int32_t hundredths_db);
 void mdr_voice_set_headroom(int id, uint32_t hundredths_db);
 void mdr_voice_set_frequency(int id, uint32_t hz);   /* 0 = the format's rate */
+/* SetMixBins (3936: a mask): the voice's bins, each at the volume given. */
 void mdr_voice_set_bins(int id, const mdr_voice_bin *bins, int count);
+/* SetMixBinVolumes: new volumes for the bins the voice already feeds;
+ * bins it does not feed are ignored, as DirectSound does. */
+void mdr_voice_set_bin_volumes(int id, const mdr_voice_bin *bins, int count);
 /* Extra gains from 3D positioning (DSBCAPS_CTRL3D voices), left and right;
  * 1, 1 means none. Applied on top of the mixbin volumes. */
 void mdr_voice_set_3d(int id, float left, float right);
@@ -110,8 +121,12 @@ void mdr_voice_set_3d_surround(int id, float gain, float lateral, float front);
  * path's and the reverb send's. A 3D voice sends to the reverb at `room`
  * unless its mixbins say otherwise, as on the Xbox. */
 void mdr_voice_set_i3dl2(int id, int32_t direct, int32_t room);
-/* The listener's environment (SetI3DL2Listener). */
-void mdr_mixer_set_i3dl2(const mdr_i3dl2 *env);
+/* The reverb's state words from the game's DSP image (DownloadEffectsImage),
+ * checked with mdr_reverb_image_ok. */
+void mdr_mixer_reverb_image(const uint32_t *state);
+/* The listener's environment (SetI3DL2Listener) and the reverb's words
+ * DirectSound's conversion gave for it (NULL: no change). */
+void mdr_mixer_set_i3dl2(const mdr_i3dl2 *env, const uint32_t *conv);
 
 uint32_t mdr_voice_block_align(int id);
 

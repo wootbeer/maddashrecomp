@@ -61,7 +61,7 @@ typedef struct mdr_settings {
     int  pic_contrast;      /* 50..150 % */
     int  pic_gamma;         /* 50..200: 100 as is, more brightens the midtones */
     int  pic_saturation;    /* 0..200 % */
-    int  audio_out;         /* MDR_AUDIO_*: stereo; headphones (with hrtf off, a model head);
+    int  audio_out;         /* MDR_AUDIO_*: stereo; mono; headphones (with hrtf off, a model head);
                                or 5.1, 3D sounds around four speakers (mixer.c) */
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
                                back), else a pan, the model head or the corners (dsound_hle.c) */
@@ -69,7 +69,7 @@ typedef struct mdr_settings {
 
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
 enum { MDR_ASPECT_4_3, MDR_ASPECT_16_9, MDR_ASPECT_21_9, MDR_ASPECT_COUNT };
-enum { MDR_AUDIO_STEREO, MDR_AUDIO_HEADPHONES, MDR_AUDIO_SURROUND, MDR_AUDIO_COUNT };
+enum { MDR_AUDIO_STEREO, MDR_AUDIO_MONO, MDR_AUDIO_HEADPHONES, MDR_AUDIO_SURROUND, MDR_AUDIO_COUNT };
 /* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */
 enum { MDR_TOUCH_AUTO, MDR_TOUCH_ALWAYS, MDR_TOUCH_OFF, MDR_TOUCH_COUNT };
 /* The whole picture with bars; stretched to the window; zoomed to fill it,

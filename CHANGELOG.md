@@ -14,6 +14,9 @@
   (experimental; the DLL chosen is copied into the app), and its own icon
   (the paw). Tested on a Retroid Pocket 6: a race at a steady 60 fps.
 
+- Sound > Output: Mono (one speaker; both sides mixed as the Xbox's mono
+  setting does).
+
 - `--data-dir DIR` (also `--save-dir`) and `--log-dir DIR`: the settings,
   saves, caches and imported game files, or the logs, in another folder for
   that run.
@@ -35,6 +38,25 @@
   from.
 
 ### Changed
+
+- Sound, closer to the Xbox (from GunValkyrie Recomp, checked against Mad
+  Dash's own DirectSound):
+  - 3D sounds (the ambience and most effects) through the Xbox's HRTF
+    filters read the way the sound chip reads them: they were mirrored
+    (a sound on the left came mostly from the right) and too loud.
+    Their direction, distance and, on 5.1, front/back sharing follow the
+    game's own sound library.
+  - The reverb is now the Xbox's own, run from the game's effects file
+    with the game's own settings conversion, followed by the Xbox's
+    crosstalk filter on 3D sounds.
+  - The sound chip's resampling, volume steps and glides, and pitch
+    steps; on 5.1 the LFE channel low-passed at 120 Hz as the Xbox's
+    Dolby Digital encoder does.
+  - Sounds the game plays on all six speakers are folded to stereo as the
+    Xbox does (centre and backs into both sides); 2D sounds get the Xbox's
+    default 6 dB of headroom.
+- The guest CPU is shared in 20 ms turns, so a thread loading files can
+  no longer hold off the others (from GunValkyrie Recomp).
 
 - Shadow maps are drawn at most 4x the game's size: at higher render
   scales the game's 2048x1024 map took ~300 MB at 6x, enough for some AMD

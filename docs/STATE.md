@@ -33,8 +33,13 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   arrays, texture stages, simple render states, culling), vertex programs
   from Load/SelectVertexShader's program memory, Begin/End through the
   program, `MDR_PB_TRACE=first-last`.
-- `src/hle/dsound_hle.c`: DirectSound on our mixer, re-addressed from
-  Orta's for DSOUND 3936 (mix-bin masks, light HRTF).
+- `src/hle/dsound_hle.c`, `src/audio/`: DirectSound on our mixer
+  (GunValkyrie Recomp's December mixer and reverb), with 3936's own rules:
+  mix-bin masks, the light HRTF (minifloat taps / 2048), azimuth,
+  elevation, distance and front/back share; the reverb from the DSP
+  image's effect 0 on the recompiled conversion (0x002882F5); chain():
+  the image's crosstalk on bins 6-9 (`docs/maddash-facts.md`, "Sound
+  mixing"; tools/dsp_*.py).
 - `src/guest/stream_wait.c`: the file stream's consumer yields the guest
   CPU when its poll makes no progress (the console's preemption).
 - xboxrecomp patches 0044 (IO status block order), 0045 (the title's
@@ -44,7 +49,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   zero extension: Bink's IDCT, the movies' wrong blocks). Worth sending upstream, and to
   Orta Recomp, whose main thread also ran unlocked. 0047: a warm reboot
   (the title boots again in the same process; old threads park at the
-  guest CPU lock, a boot generation added to 0023's lock). 0049: Orta's
+  guest CPU lock, a boot generation added to 0023's lock). 0023 now also
+  GunValkyrie's 20 ms turns (a waiting thread gets the CPU). 0049: Orta's
   0046, xbox_kernel_set_log_path (the kernel log in the log folder,
   --log-dir; guest.c sets it before xbox_kernel_init).
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
@@ -71,14 +77,19 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under
-   `MDR_DSOUND_TRACE=1`). Open: the menus' ambience against the music.
+   `MDR_DSOUND_TRACE=1`). Open: the menus' ambience against the music
+   (the cloud's files play no music), and the new sound (Xbox reverb,
+   corrected HRTF, crosstalk) in races: levels, clipping
+   (`MDR_AUDIO_STATS=1`), 5.1. 3936's per-bin code puts the front share
+   on a 3D voice's bins 6 and 8, not 6-7 (facts); we keep 6-7.
 3. A boot hung once on Windows (frame 2, `interp 1`, 6x): the main thread
    polls a file request with Sleep(0) (0x0018C620 loop: request +4 <
    wanted; pump 0x0017B290), the stream worker (0x00180D10) waits on its
    request semaphore (queue at +0x4C, the reads ReadFile-with-OVERLAPPED
    via 0x000AD2EB), so the request's completion was never seen. Not seen
    in 8 cloud boots. Suspect: RECOMP_ASYNC_IO's STATUS_PENDING against
-   XAPI's OVERLAPPED handling. Instrument if it repeats.
+   XAPI's OVERLAPPED handling. Instrument if it repeats (the new 0023's
+   turns may change it; 3 cloud boots fine).
 4. Done and confirmed on Windows (detail in `docs/archive/state-dec-2026.md`):
    frame interpolation (races only; 144 fps by the King's lava at 6x; no
    terrain seams), widescreen (cameras widened, 2D and menu text squeezed
@@ -89,10 +100,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    The 64 MB heap request at boot (docs/maddash-facts.md).
 6. Mad Dash's data files: what the disc holds (for the folder check in
    `src/assets.c`), save format.
-7. Reverb: tune by ear if the owner hears something off (each environment
-   change is logged). Running dsstdfx.bin's own effects is allowed by the
-   owner (a targeted port, not emulator-style APU emulation) but not
-   needed for now.
+7. Reverb: the Xbox's (effect 0 in C, checked against the DSP code on
+   Mad Dash's image; facts). Each environment change is logged.
 8. Android (`android/`): builds (gradlew assembleDebug; the cloud has the
    SDK in /opt/android-sdk, NDK 28.2, CMake 3.31.6, and
    external/libadrenotools' nested submodule). On the owner's RP6 (Adreno
@@ -123,5 +132,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   `x86_64-w64-mingw32-gcc -fsyntax-only` on the changed files (package
   gcc-mingw-w64-x86-64, the include paths from `build/dev/build.ninja`).
   `windows.h` defines `far`, `near` and other words as macros.
+- After a patch changes (0023 this time): `git -C external/xboxrecomp
+  checkout -- .` and `git -C external/xboxrecomp clean -fd`, then
+  configure, so every patch is applied afresh.
 - Windows: build from a Developer PowerShell; `--log run.log`, not
   PowerShell redirection. F12 captures a frame, F11 dumps threads.
