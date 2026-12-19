@@ -90,7 +90,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
  static int guest_cpu_enabled(void)
  {
      if (g_guest_cpu_on < 0) {
-@@ -9559,15 +9573,42 @@ static int guest_cpu_enabled(void)
+@@ -9559,15 +9573,70 @@ static int guest_cpu_enabled(void)
      return g_guest_cpu_on;
  }
  
@@ -99,14 +99,38 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +    return guest_cpu_enabled();
 +}
 +
++/* A time slice. The console's scheduler takes the CPU from a thread that
++ * has had it for its slice when another one is ready, waits or not. Here
++ * a thread switches only at kernel calls, and a critical section is not
++ * fair: one making kernel calls back to back (a loader reading file after
++ * file) takes the CPU straight back each time, and a thread waiting for it
++ * can wait until the loader stops, seconds (GunValkyrie's sound thread,
++ * up to 10 s: the title's music never started). So a thread that has held
++ * the CPU for a slice while another waits lets that one in first. */
++#define GUEST_SLICE_MS 20
++static volatile LONG g_guest_cpu_waiting;  /* threads blocked taking it */
++static volatile LONG g_guest_cpu_grants;   /* times it was taken */
++static volatile LONG g_guest_cpu_owner;    /* the host thread that took it last */
++static RECOMP_TLS DWORD t_slice_start;     /* when this thread's turn began */
++
 +/* Take the guest CPU, not while this thread is suspended (see
 + * xbox_NtSuspendThread: under the lock a suspension takes effect here). */
 +static void guest_cpu_acquire(void)
 +{
++    if (g_guest_cpu_waiting > 0 && GetTickCount() - t_slice_start >= GUEST_SLICE_MS) {
++        LONG grants = g_guest_cpu_grants;
++        DWORD t0 = GetTickCount();
++        while (g_guest_cpu_waiting > 0 && g_guest_cpu_grants == grants &&
++               GetTickCount() - t0 < 5)
++            SwitchToThread();
++    }
 +    for (;;) {
 +        while (xbox_thread_suspend_pending())
 +            Sleep(1);
++        InterlockedIncrement(&g_guest_cpu_waiting);
 +        EnterCriticalSection(&g_guest_cpu);
++        InterlockedDecrement(&g_guest_cpu_waiting);
++        InterlockedIncrement(&g_guest_cpu_grants);
 +        if (t_boot_gen && t_boot_gen != g_xbox_boot_gen) {
 +            /* A thread of a boot that is gone: its memory, objects and
 +             * stack were reset under it. Parked, holding nothing. */
@@ -117,6 +141,10 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +        if (!xbox_thread_suspend_pending())
 +            break;
 +        LeaveCriticalSection(&g_guest_cpu);
++    }
++    if (g_guest_cpu_owner != (LONG)GetCurrentThreadId()) {
++        g_guest_cpu_owner = (LONG)GetCurrentThreadId();
++        t_slice_start = GetTickCount();
 +    }
 +    t_guest_held = 1;
 +}
@@ -137,7 +165,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
  }
  
  void guest_cpu_part(void)
-@@ -9579,6 +9620,46 @@ void guest_cpu_part(void)
+@@ -9579,6 +9648,46 @@ void guest_cpu_part(void)
      t_guest_thread = 0;
  }
  
@@ -184,7 +212,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
  /* A guest thread lets go of the guest CPU for the length of every kernel
   * call. */
  static void kernel_thunk_dispatch(void)
-@@ -9594,11 +9675,10 @@ static void kernel_thunk_dispatch(void)
+@@ -9594,11 +9703,10 @@ static void kernel_thunk_dispatch(void)
      /* Back to guest code: take the CPU again. Only at the outermost call --
       * a guest callback a bridge runs (an APC) returns into the bridge, not to
       * the thread's own code -- and only if the thread still exists as one. */

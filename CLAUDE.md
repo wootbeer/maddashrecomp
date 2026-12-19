@@ -25,8 +25,9 @@ address or name instead.
   patch is applied with `git apply --reverse --check`, one patch at a time.
   To change lines an earlier patch added, edit that patch instead.
   There are 49 now: 0001-0043 as Orta Recomp's (0023 extended here with
-  the boot generation for 0047), 0044-0048 found here, 0049 Orta's 0046
-  (the kernel log's path), renumbered.
+  the boot generation for 0047, and since GunValkyrie Recomp's 20 ms
+  turns), 0044-0048 found here, 0049 Orta's 0046 (the kernel log's path),
+  renumbered.
 - **Third-party projects** (Cxbx-Reloaded and its XbSymbolDatabase, xemu,
   other ports): facts only, no code. Symbol databases and listings are read
   from a local clone at run time, never committed. Our own GPL code from
@@ -88,6 +89,12 @@ Mad Dash uses **Bink** for movies (BINK* sections), not CRI/Sofdec: Orta's
 - `tools/xbe_info.py`: identify an XBE (title ID, XDK build, sections)
 - `tools/xbe_match.py`: functions shared with another XBE (Orta, JSRF)
 - `tools/recomp.py`: XBE/ISO -> `gen/` (xboxrecomp pipeline)
+- `tools/dsp_image.py`, `dsp56k_dis.py`, `dsp56k_sim.py`, `dsp_chain.py`,
+  `dsp_reverb_ir.py`: the DSP effects image (soundBins/dsstdfx.bin),
+  offline only: decrypt and map it, disassemble, run it, where its chain
+  sends each mixbin, the reverb's impulse response from the game's own
+  code (GunValkyrie Recomp's tools); `tools/lfe_filter.py`: the 5.1 LFE
+  low-pass's coefficients
 - `src/`: launcher, game-file picker, XISO reader, XBE identification
 - `src/hle/`: Direct3D, DirectSound and input in place of the Xbox's
 - `src/guest/`: bring-up of the recompiled title and Mad Dash's own hooks;
