@@ -139,7 +139,11 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    pre-pass) instead of a uniform push a draw: game-frame pass 5.4 -> 4.6
    ms at ~1080 draws, owner: looks right. Left: two in three draws change
    textures, and SDL then binds every descriptor set again (not ours to
-   change without reordering draws or patching SDL).
+   change without reordering draws or patching SDL). Profile off (log
+   16): 26 of 34 windows at 120 fps, 111-119 in most busy ones; blending
+   held off twice, once at the race's start (pipelines made, the driver's
+   cache saved just before) and once at its busiest (1300 draws, pairing
+   8 ms a game frame).
 
 ## Testing
 
