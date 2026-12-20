@@ -4349,8 +4349,18 @@ static uint32_t prof_d3, prof_d2, prof_dfull, prof_dblend;
 /* debug.maddashrecomp.gpu_profile 2: also leave out the screen-space draws,
  * 3: the 3D ones (what they cost: the profile with and without); 4: every
  * draw cut to one pixel (scissor), what is left being the vertices and
- * the draws themselves. */
+ * the draws themselves; 5: every draw cut to its first triangle, what is
+ * left being each draw's own cost (its state, bindings, constants); 6: the
+ * pre-pass's draws not blended with their partner in the frame before
+ * (what reading both frames' outputs costs). 5 and 6 draw wrong pictures:
+ * for measuring only. */
 static int prof_skip;
+static const char *prof_skip_name(int skip)
+{
+    return skip == 1 ? "screen-space draws left out" : skip == 2 ? "3D draws left out"
+         : skip == 3 ? "every draw cut to one pixel" : skip == 4 ? "every draw cut to its first triangle"
+         : skip == 5 ? "pre-pass draws not blended" : "everything drawn";
+}
 
 /* The profile's setting: MDR_GPU_PROFILE, else (Android) the property. */
 static int prof_setting(void)
@@ -4516,8 +4526,7 @@ static void prof_report(void)
             int v = prof_setting(), skip = v >= 2 ? v - 1 : 0;
             if (v >= 1 && skip != prof_skip) {
                 prof_skip = skip;
-                SDL_Log("gpuprof: now %s", !skip ? "everything drawn" : skip == 1 ? "screen-space draws left out"
-                        : skip == 2 ? "3D draws left out" : "every draw cut to one pixel");
+                SDL_Log("gpuprof: now %s", prof_skip_name(skip));
             }
         }
     }
@@ -4529,7 +4538,7 @@ static void prof_start(void)
     {
         int v = prof_setting();
         prof_on = v >= 1;
-        prof_skip = v >= 2 ? v - 1 : 0;     /* 1 screen-space out, 2 3D out, 3 one pixel */
+        prof_skip = v >= 2 ? v - 1 : 0;     /* 1 screen-space out, 2 3D out, 3 one pixel, 4 one triangle, 5 unblended */
     }
     if (!prof_on)
         return;
@@ -4539,9 +4548,8 @@ static void prof_start(void)
         prof_on = false;
         return;
     }
-    SDL_Log("gfx: GPU profile on: each pass submitted on its own and timed (gpuprof: lines every 5 s)%s",
-            prof_skip == 1 ? "; screen-space draws left out" : prof_skip == 2 ? "; 3D draws left out"
-            : prof_skip == 3 ? "; every draw cut to one pixel" : "");
+    SDL_Log("gfx: GPU profile on: each pass submitted on its own and timed (gpuprof: lines every 5 s)%s%s",
+            prof_skip ? "; " : "", prof_skip ? prof_skip_name(prof_skip) : "");
 }
 
 /* Interpolating, a blended vertex-program draw runs its program once on
@@ -5044,6 +5052,8 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                     u.base[1] = c->vout_alt;
                     u.base[2] = (int32_t)c->vout_n;
                 }
+                if (prof_frame && prof_skip == 5)
+                    u.base[1] = -1;     /* measuring: the partner's outputs not read */
                 u.base[3] = tint;
                 u.t[0] = t;
                 u.t[1] = c->vu.blend_t[1];
@@ -5059,13 +5069,15 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 F->fvf_us[c->fvf].interp[2] = tint;
                 SDL_PushGPUVertexUniformData(cmd, 0, &F->fvf_us[c->fvf], sizeof F->fvf_us[0]);
             }
-            SDL_DrawGPUIndexedPrimitives(pass, c->vsh_index_count, 1, c->vsh_first_index, 0, 0);
+            SDL_DrawGPUIndexedPrimitives(pass, prof_frame && prof_skip == 4 && c->vsh_index_count > 3 ? 3
+                                         : c->vsh_index_count, 1, c->vsh_first_index, 0, 0);
             prof_draws++;
         } else {
             float b[4] = { P ? blend : 1.0f, P && c->prev_vbase >= 0 ? 1.0f : 0.0f,
                            0.0f, depth_rev ? 1.0f : 0.0f };   /* CPU-made: not tinted; w: reversed depth */
             SDL_PushGPUVertexUniformData(cmd, 0, b, sizeof b);
-            SDL_DrawGPUIndexedPrimitives(pass, c->index_count, 1, c->first_index, -(Sint32)c->vbase, 0);
+            SDL_DrawGPUIndexedPrimitives(pass, prof_frame && prof_skip == 4 && c->index_count > 3 ? 3
+                                         : c->index_count, 1, c->first_index, -(Sint32)c->vbase, 0);
             prof_draws++;
         }
         rec_sdl_ns += SDL_GetTicksNS() - rt1;
