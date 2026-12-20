@@ -132,8 +132,14 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    one a frame cost ~5 ms of each game frame): busiest recording 615 ->
    ~350 ms a second, 18 of 22 windows at 120 fps, the lowest 92 (GPU
    10.8 ms then: the dips left are the GPU's). Log lines every 5 s split
-   the recording (per draw, uploads, pre-pass). Left: GPU time in the
-   busiest stretches; uploads copy up to 12 MB a game frame (~1 ms).
+   the recording (per draw, uploads, pre-pass). GPU profile modes 5 (one
+   triangle a draw) and 6 (no blending reads): each draw's own cost was
+   over half the main pass (2.7-3.3 of ~5 ms), so the pre-pass draws read
+   their records from a buffer by instance (vout_recs_up, after the
+   pre-pass) instead of a uniform push a draw: game-frame pass 5.4 -> 4.6
+   ms at ~1080 draws, owner: looks right. Left: two in three draws change
+   textures, and SDL then binds every descriptor set again (not ours to
+   change without reordering draws or patching SDL).
 
 ## Testing
 
