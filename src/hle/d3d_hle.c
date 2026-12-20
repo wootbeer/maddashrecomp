@@ -2476,21 +2476,26 @@ static void wide_add(float lo, float hi, float top, float bot)
     }
 }
 
-/* Over a piece kept about the middle, or sitting on one: touching it, with
- * its middle above or below it, or small (up to 40 pixels) and partly over
- * it (split-screen, the racers' markers on the shared progress line between
- * the views, all at its left end at the start; the item globe, 60 wide,
- * touches the line's end with its middle off it). */
+/* Over a piece kept about the middle, or sitting on one: its middle on it,
+ * touching it and no wider (above or below it: a panel's lines), or small
+ * (up to 40 pixels) and partly over it (split-screen, the racers' markers
+ * on the shared progress line between the views, all at its left end at
+ * the start; the item globe, 60 wide, touches the line's end with its
+ * middle off it). Only clipping one is not lying on it: at each change
+ * the countdown's figure (and by the look of it "You win") is drawn large
+ * enough to clip the globe's corner (pipeworld: 113-255 x 133-275 against
+ * the globe's 79-153 x 62-137), which then went back to the middle for
+ * those frames. 2 pixels' tolerance for the panels' edges. */
 static bool over_wide(float lo, float hi, float top, float bot, float under[4])
 {
     const wide_set *b[2] = { &wide_now, &wide_last };
-    float mx = (lo + hi) * 0.5f;
+    float mx = (lo + hi) * 0.5f, my = (top + bot) * 0.5f;
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < b[k]->n; i++) {
             const float *r = b[k]->r[i];
-            if ((lo < r[1] && hi > r[0] && top < r[3] && bot > r[2]) ||
+            if ((mx >= r[0] - 2.0f && mx <= r[1] + 2.0f && my >= r[2] - 2.0f && my <= r[3] + 2.0f) ||
                 (top <= r[3] + 2.0f && bot >= r[2] - 2.0f &&
-                 ((mx >= r[0] && mx <= r[1]) || (hi - lo <= 40.0f && lo < r[1] && hi > r[0])))) {
+                 ((lo >= r[0] - 2.0f && hi <= r[1] + 2.0f) || (hi - lo <= 40.0f && lo < r[1] && hi > r[0])))) {
                 memcpy(under, r, sizeof(float) * 4);
                 return true;
             }
