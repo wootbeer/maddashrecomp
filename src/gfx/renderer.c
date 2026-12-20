@@ -1360,6 +1360,10 @@ uint64_t mdr_gfx_take_swap_wait_ns(void)
  * pipeline (setups' keys, lookups) and setting it and drawing (SDL). */
 static Uint64 rec_decide_ns, rec_sdl_ns;
 static uint32_t rec_draws;
+/* Of those draws: how many changed the pipeline, the textures and
+ * samplers, the fragment setup's constants, the viewport or scissor --
+ * each a new binding for the driver (replay). */
+static uint32_t rec_pipes, rec_texsets, rec_ffs, rec_vps;
 
 #define VOUT_BYTES 96           /* vout.vert's VOut: the vertex pre-pass's outputs, a vertex */
 static uint32_t vout_draws, vout_verts, vout_frames, vout_dispatches;   /* the vertex pre-pass, for the log */
@@ -1389,11 +1393,12 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
             cpu_stand_in_draws = async_skipped = in_place_draws = unsettled = settle_clashes = 0;
             vout_draws = vout_verts = vout_frames = vout_dispatches = 0;
             SDL_Log("gfx: recording in %.1f s: %u draws, %.0f ms deciding them (%.1f us each), %.0f ms setting "
-                    "and drawing them (%.1f us each)", (double)(now - last) / 1e9, rec_draws, rec_decide_ns / 1e6,
-                    rec_draws ? rec_decide_ns / 1e3 / rec_draws : 0.0, rec_sdl_ns / 1e6,
-                    rec_draws ? rec_sdl_ns / 1e3 / rec_draws : 0.0);
+                    "and drawing them (%.1f us each); of the draws %u changed the pipeline, %u the textures, "
+                    "%u the fragment constants, %u the viewport or scissor", (double)(now - last) / 1e9, rec_draws,
+                    rec_decide_ns / 1e6, rec_draws ? rec_decide_ns / 1e3 / rec_draws : 0.0, rec_sdl_ns / 1e6,
+                    rec_draws ? rec_sdl_ns / 1e3 / rec_draws : 0.0, rec_pipes, rec_texsets, rec_ffs, rec_vps);
             rec_decide_ns = rec_sdl_ns = 0;
-            rec_draws = 0;
+            rec_draws = rec_pipes = rec_texsets = rec_ffs = rec_vps = 0;
             last = now;
         }
         fs_spec_draws = fs_interp_draws = 0;
@@ -4861,6 +4866,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
         if (rec.p != p) {
             SDL_BindGPUGraphicsPipeline(pass, p);
             rec.p = p;
+            rec_pipes++;
         }
         /* The target's own scale: a shadow map may be at the game's size
          * (Shadows: Low) while the rest is scaled. */
@@ -4876,6 +4882,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             SDL_SetGPUViewport(pass, &vp);
             rec.vp = vp;
             rec.vp_set = true;
+            rec_vps++;
         }
         /* A pre-pass draw blended by its constants alone: both outputs in
          * this frame's buffer (bound as 4, drawn as 3). */
@@ -4921,6 +4928,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 SDL_SetGPUScissor(pass, &sc);
                 rec.sc = sc;
                 rec.sc_set = true;
+                rec_vps++;
             }
         }
         for (int k = 0; k < 4; k++) {
@@ -4940,11 +4948,13 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             SDL_BindGPUFragmentSamplers(pass, 0, tsb, 4);
             memcpy(rec.tsb, tsb, sizeof rec.tsb);
             rec.tsb_set = true;
+            rec_texsets++;
         }
         if (!rec.ff_set || memcmp(&rec.ff, &c->draw.ff, sizeof rec.ff)) {
             SDL_PushGPUFragmentUniformData(cmd, 0, &c->draw.ff, sizeof c->draw.ff);
             rec.ff = c->draw.ff;
             rec.ff_set = true;
+            rec_ffs++;
         }
         if (prof_frame && prof_skip == 3) {
             SDL_Rect one = { 0, 0, 1, 1 };
@@ -8491,6 +8501,11 @@ void mdr_gfx_main_loop(void)
                 interp_ok = true;
             }
             main_match_ns = (Uint64)SDL_SetAtomicU32(&pair_us, 0) * 1000;
+            if ((log_n + 1) % 5 == 0) {   /* with the line below: the draws' shaders and the recording's costs */
+                uint32_t own, interpreted, bgp;
+                double bgms;
+                mdr_gfx_take_vsh_counts(&own, &interpreted, &bgp, &bgms);
+            }
             if (++log_n % 5 == 0)
                 SDL_Log("main: %.0f fps on screen, %.0f game frames; per second %.0f ms pairing%s, %.0f ms recording, "
                         "%.0f ms waiting for the window, %.0f ms submitting; GPU about %.1f ms a frame; blending %s "
