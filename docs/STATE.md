@@ -126,7 +126,9 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    stretches (1100 draws) 82-111, and under 1.5x it holds blending off
    5 s. GPU profile: not pixels (one-pixel draws saved ~2 ms of 10); per
    draw work. The vertex pre-pass now runs one dispatch a program, not a
-   draw (to measure on the RP6; debug.maddashrecomp.vout 0 turns it off).
+   draw: busy stretches' pre-pass 3.1-3.9 ms -> 1.2-1.3, 90-114 fps there
+   and blending never held off in a Tiki race (3 times before). Left: the
+   draws themselves (busiest: 6.2 ms a game frame, 4.9 the in-between).
 
 ## Testing
 
