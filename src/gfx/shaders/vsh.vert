@@ -22,14 +22,44 @@
 // once a vertex of a game frame, as a compute shader, its outputs written
 // for the draws (vout.vert) -- however often the frame is shown, and
 // blended with the frame before's outputs there. This frame's streams and
-// constants alone. Draw: interp.x the vertex count, interp.y where the
-// outputs start in vout.
+// constants alone.
+//
+// Every draw of the frame on this program in one dispatch: each 64
+// vertices of a draw are a workgroup, Groups gives each workgroup its draw
+// (batch.x: this dispatch's first), and the draw's record (Job) and its
+// constants are read from storage. One dispatch a draw, each pushing its
+// 3 KiB of constants, cost the RP6 3-4 ms a frame in Mad Dash's busy
+// scenes (1100 draws).
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0, std430) readonly buffer Streams { uint blob[]; };
 #define pblob blob
+struct Job {
+    ivec4 info;         // x constant base (vec4 units), y 1: in the frame before's constants,
+                        // z the draw's first workgroup, w reversed depth
+    ivec4 inputs[16];   // as Draw's
+    vec4  vp_scale;     // as Draw's (the frame before's for y 1)
+    vec4  vp_offset;
+    ivec4 interp;       // x the vertex count, y where its outputs start in vout, z 0, w 0
+};
+layout(set = 0, binding = 1, std430) readonly buffer Jobs { Job job[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Groups { uint group_job[]; };
+layout(set = 0, binding = 3, std430) readonly buffer Constants { vec4 cbuf[]; };
+layout(set = 0, binding = 4, std430) readonly buffer PrevConstants { vec4 pcbuf[]; };
 struct VOut { vec4 pos; vec4 tc[4]; uint d0, d1; float fog, psize; };
 layout(set = 1, binding = 0, std430) writeonly buffer Outs { VOut vout[]; };
-#define UBO_SET 2
+layout(set = 2, binding = 0, std140) uniform Batch { ivec4 batch; };
+// The draw this invocation works for; Draw's fields as the rest of this
+// file reads them (mode 2 only: prev_in, blend_t unread). prev_prog.w,
+// read by opaque_zero, is interp.w: 0, and from storage.
+uint J;
+#define info job[J].info
+#define inputs job[J].inputs
+#define vp_scale job[J].vp_scale
+#define vp_offset job[J].vp_offset
+#define interp job[J].interp
+#define prev_in inputs
+#define prev_prog interp
+#define blend_t vec4(1.0)
 #else
 layout(set = 0, binding = 0, std430) readonly buffer Streams { uint blob[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Programs { uvec4 prog[]; };
@@ -47,12 +77,9 @@ layout(set = 0, binding = 4, std430) readonly buffer PrevConstants { vec4 pcbuf[
 // Two blocks of 3 KiB: SDL binds a uniform block 4 KiB wide (one of 6 KiB
 // read the earlier frame's constants past its end, and vertices flew in
 // the in-between frames).
+#ifndef MDR_VSH_COMPUTE
 layout(set = UBO_SET, binding = 1, std140) uniform Consts { vec4 kc[192]; };
-#ifdef MDR_VSH_COMPUTE
-#define kp kc
-#else
 layout(set = UBO_SET, binding = 2, std140) uniform PrevConsts { vec4 kp[192]; };
-#endif
 
 layout(set = UBO_SET, binding = 0, std140) uniform Draw {
     ivec4 info;          // program base (uvec4 units), instructions, constant base (vec4 units),
@@ -85,6 +112,7 @@ layout(set = UBO_SET, binding = 0, std140) uniform Draw {
     vec4  prev_vp_scale;
     vec4  prev_vp_offset;
 };
+#endif
 
 #ifndef MDR_VSH_COMPUTE
 layout(location = 0) out vec4 v_diffuse;
@@ -200,11 +228,15 @@ vec4 R[13];                     // run_spec leaves oPos in R[12]
 // Constant i of this frame's, the earlier frame's or both blended.
 vec4 cread(int i)
 {
+#ifdef MDR_VSH_COMPUTE
+    return info.y != 0 ? pcbuf[info.x + i] : cbuf[info.x + i];
+#else
     if (mode == 1)
         return kp[i];
     if (mode == 2 || blend_t.x >= 1.0 || interp.x < 0)
         return kc[i];
     return mix(kp[i], kc[i], blend_t.x);
+#endif
 }
 
 // A zero the compiler cannot see through (prev_prog.w is always 0): with
@@ -324,7 +356,9 @@ vec4 to_clip(vec4 p, vec4 sc, vec4 of)
 #ifdef MDR_VSH_COMPUTE
 void main()
 {
-    uint i = gl_GlobalInvocationID.x;
+    uint g = uint(batch.x) + gl_WorkGroupID.x;
+    J = group_job[g];
+    uint i = (g - uint(info.z)) * 64u + gl_LocalInvocationID.x;
     if (i >= uint(interp.x))
         return;
     vidx = int(i);

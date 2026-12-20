@@ -122,6 +122,11 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    android_perf.c (GunValkyrie's, from Worms). Lossless Scaling built there
    too (as BattleTanx's): a picked DLL (content://) is copied to
    lossless_scaling/Lossless.dll (overlay.c take_picked_dll).
+   Interpolating (120 Hz, 1x): 120 fps most of a Tiki race; the busy
+   stretches (1100 draws) 82-111, and under 1.5x it holds blending off
+   5 s. GPU profile: not pixels (one-pixel draws saved ~2 ms of 10); per
+   draw work. The vertex pre-pass now runs one dispatch a program, not a
+   draw (to measure on the RP6; debug.maddashrecomp.vout 0 turns it off).
 
 ## Testing
 

@@ -297,6 +297,8 @@ typedef struct frame_data {
     Uint32 gvb_size, gib_size, gblob_size, gconst_size;
     SDL_GPUBuffer *gvout;       /* the vertex pre-pass's outputs (vout_prepass) */
     Uint32 gvout_size;
+    SDL_GPUBuffer *gjob, *ggroup;   /* the pre-pass's draws and its workgroups' draws (vout_prepass) */
+    Uint32 gjob_size, ggroup_size;
     bool vout_done;             /* the pre-pass ran for it (once, however often it is shown) */
     bool race;                  /* a race on screen (mdr_gfx_set_race): blended only then */
     bool on_gpu;
@@ -1360,7 +1362,7 @@ static Uint64 rec_decide_ns, rec_sdl_ns;
 static uint32_t rec_draws;
 
 #define VOUT_BYTES 96           /* vout.vert's VOut: the vertex pre-pass's outputs, a vertex */
-static uint32_t vout_draws, vout_verts, vout_frames;  /* the vertex pre-pass, for the log */
+static uint32_t vout_draws, vout_verts, vout_frames, vout_dispatches;   /* the vertex pre-pass, for the log */
 
 void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_pipelines, double *bg_ms)
 {
@@ -1379,12 +1381,13 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
                     "their pipeline is made %u; draws left out until theirs is made %u, "
                     "on a target drawn once with theirs made in place %u; programs back on the CPU %u "
                     "(slots shared %u); program draws from the vertex pre-pass %u, %u vertices made there "
-                    "(%.1f MB of outputs a game frame)", fs_spec_draws,
+                    "(%.1f MB of outputs a game frame, %.1f dispatches a game frame)", fs_spec_draws,
                     fs_interp_draws, made, failed, pending, cpu_stand_in_draws, async_skipped, in_place_draws,
                     unsettled, settle_clashes, vout_draws, vout_verts,
-                    vout_frames ? (double)vout_verts * VOUT_BYTES / vout_frames / 1e6 : 0.0);
+                    vout_frames ? (double)vout_verts * VOUT_BYTES / vout_frames / 1e6 : 0.0,
+                    vout_frames ? (double)vout_dispatches / vout_frames : 0.0);
             cpu_stand_in_draws = async_skipped = in_place_draws = unsettled = settle_clashes = 0;
-            vout_draws = vout_verts = vout_frames = 0;
+            vout_draws = vout_verts = vout_frames = vout_dispatches = 0;
             SDL_Log("gfx: recording in %.1f s: %u draws, %.0f ms deciding them (%.1f us each), %.0f ms setting "
                     "and drawing them (%.1f us each)", (double)(now - last) / 1e9, rec_draws, rec_decide_ns / 1e6,
                     rec_draws ? rec_decide_ns / 1e3 / rec_draws : 0.0, rec_sdl_ns / 1e6,
@@ -3878,7 +3881,12 @@ static SDL_GPUTexture *slot_texture(const tex_slot *t)
  * frames' inputs: on the RP6 interpolating at 120 Hz the scene's vertex
  * work was most of an 8.3 ms frame. One compute pipeline a program (not a
  * graphics pipeline a program and render state), made on a thread of its
- * own; until a program's is made its draws go as before. MDR_VOUT=0
+ * own; until a program's is made its draws go as before. One dispatch a
+ * program, not a draw: each draw's record (vout_job) and each workgroup's
+ * draw go up once a frame, and the constants are read from the frame's
+ * own buffer (gconst) -- a dispatch a draw, each pushing its 3 KiB of
+ * constants, cost the RP6 3-4 ms a game frame in Tiki Village's busy
+ * stretches (1100 draws). MDR_VOUT=0
  * (Android: setprop debug.maddashrecomp.vout 0, read again every 5 s) turns
  * it off. */
 #define COMP_SLOTS 1024
@@ -3934,9 +3942,9 @@ static int SDLCALL comp_main(void *unused)
         ci.code_size = c->bytes;
         ci.entrypoint = "main";
         ci.format = SDL_GPU_SHADERFORMAT_SPIRV;
-        ci.num_readonly_storage_buffers = 1;
+        ci.num_readonly_storage_buffers = 5;   /* streams, draws, workgroups, constants, the frame before's */
         ci.num_readwrite_storage_buffers = 1;
-        ci.num_uniform_buffers = 2;
+        ci.num_uniform_buffers = 1;
         ci.threadcount_x = 64;
         ci.threadcount_y = 1;
         ci.threadcount_z = 1;
@@ -4013,16 +4021,33 @@ static SDL_GPUComputePipeline *comp_of(uint64_t vkey, const uint32_t *code, uint
     return p;
 }
 
+/* One draw for the pre-pass (vsh.vert's Job, std430: 320 bytes). */
+typedef struct {
+    int32_t info[4];            /* constant base, 1: the frame before's constants, first workgroup, reversed depth */
+    int32_t inputs[16][4];
+    float   scale[4], offset[4];
+    int32_t interp[4];          /* vertex count, where its outputs start, 0, 0 */
+} vout_job;
+
+static int vout_job_order(const void *a, const void *b)
+{
+    const struct vout_sort { uintptr_t p; uint32_t k; } *x = a, *y = b;
+    if (x->p != y->p)
+        return x->p < y->p ? -1 : 1;
+    return x->k < y->k ? -1 : x->k > y->k;
+}
+
 static void vout_prepass(SDL_GPUCommandBuffer *cmd)
 {
     static struct { uint32_t cmd; SDL_GPUComputePipeline *p; bool alt; } *jobs;
-    static uint32_t cap_jobs;
-    uint32_t njobs = 0, total = 0;
+    static struct vout_sort { uintptr_t p; uint32_t k; } *order;
+    static vout_job *recs;
+    static uint32_t *groups;
+    static uint32_t cap_jobs, cap_order, cap_recs, cap_groups;
+    uint32_t njobs = 0, total = 0, ngroups = 0;
     SDL_GPUComputePass *pass;
-    SDL_GPUComputePipeline *bound = NULL;
-    int32_t pushed = -1;
 
-    if (!vout_on() || !F->gblob)
+    if (!vout_on() || !F->gblob || !F->gconst)
         return;
     for (uint32_t i = 0; i < F->ncmds; i++) {
         command *c = &F->cmds[i];
@@ -4052,7 +4077,7 @@ static void vout_prepass(SDL_GPUCommandBuffer *cmd)
          * frame before's constants and viewport, the two outputs blended
          * vertex by vertex where it is drawn (its own vertices both
          * times). Not for the frame blended from made late (F is P). */
-        if (c->consts_only && P && P != F && c->vu.interp[0] >= 0
+        if (c->consts_only && P && P != F && P->gconst && c->vu.interp[0] >= 0
             && (uint32_t)c->vu.interp[0] + 192 <= P->nvconsts) {
             jobs[njobs].cmd = i;
             jobs[njobs].p = p;
@@ -4064,12 +4089,81 @@ static void vout_prepass(SDL_GPUCommandBuffer *cmd)
     }
     if (!njobs)
         return;
+
+    /* The draws by program (each program's in their order), each 64
+     * vertices a workgroup: one dispatch a program. Where each draw's
+     * outputs go was settled above, in the frame's order. */
+    order = grow(order, &cap_order, njobs, sizeof *order);
+    recs = grow(recs, &cap_recs, njobs, sizeof *recs);
+    for (uint32_t k = 0; k < njobs; k++) {
+        order[k].p = (uintptr_t)jobs[k].p;
+        order[k].k = k;
+    }
+    qsort(order, njobs, sizeof *order, vout_job_order);
+    for (uint32_t n = 0; n < njobs; n++) {
+        uint32_t k = order[n].k, wg;
+        const command *c = &F->cmds[jobs[k].cmd];
+        vout_job *r = &recs[n];
+        r->info[0] = jobs[k].alt ? c->vu.interp[0] : c->vu.info[2];
+        r->info[1] = jobs[k].alt;
+        r->info[2] = (int32_t)ngroups;
+        r->info[3] = depth_rev;
+        memcpy(r->inputs, c->vu.inputs, sizeof r->inputs);
+        memcpy(r->scale, jobs[k].alt ? c->vu.prev_scale : c->vu.scale, sizeof r->scale);
+        memcpy(r->offset, jobs[k].alt ? c->vu.prev_offset : c->vu.offset, sizeof r->offset);
+        r->interp[0] = (int32_t)c->vout_n;
+        r->interp[1] = jobs[k].alt ? c->vout_alt : c->vout_base;
+        r->interp[2] = r->interp[3] = 0;
+        wg = (c->vout_n + 63) / 64;
+        groups = grow(groups, &cap_groups, ngroups + wg, sizeof *groups);
+        for (uint32_t g = 0; g < wg; g++)
+            groups[ngroups + g] = n;
+        ngroups += wg;
+    }
+
     F->gvout = ensure_buffer(F->gvout, &F->gvout_size, total * VOUT_BYTES,
                              SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    if (!F->gvout) {
+    F->gjob = ensure_buffer(F->gjob, &F->gjob_size, njobs * (Uint32)sizeof *recs,
+                            SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
+    F->ggroup = ensure_buffer(F->ggroup, &F->ggroup_size, ngroups * 4, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
+    if (!F->gvout || !F->gjob || !F->ggroup) {
         for (uint32_t k = 0; k < njobs; k++)
             F->cmds[jobs[k].cmd].vout_base = F->cmds[jobs[k].cmd].vout_alt = -1;
         return;
+    }
+    {   /* the draws and the workgroups' draws up */
+        Uint32 jb = njobs * (Uint32)sizeof *recs, gb = ngroups * 4;
+        SDL_GPUTransferBufferCreateInfo tbi;
+        SDL_GPUTransferBuffer *tb;
+        SDL_GPUCopyPass *copy;
+        uint8_t *map;
+        SDL_zero(tbi);
+        tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tbi.size = jb + gb;
+        tb = SDL_CreateGPUTransferBuffer(dev, &tbi);
+        map = tb ? SDL_MapGPUTransferBuffer(dev, tb, false) : NULL;
+        if (!map) {
+            if (tb)
+                SDL_ReleaseGPUTransferBuffer(dev, tb);
+            for (uint32_t k = 0; k < njobs; k++)
+                F->cmds[jobs[k].cmd].vout_base = F->cmds[jobs[k].cmd].vout_alt = -1;
+            return;
+        }
+        memcpy(map, recs, jb);
+        memcpy(map + jb, groups, gb);
+        SDL_UnmapGPUTransferBuffer(dev, tb);
+        copy = SDL_BeginGPUCopyPass(cmd);
+        {
+            SDL_GPUTransferBufferLocation src = { tb, 0 };
+            SDL_GPUBufferRegion dst = { F->gjob, 0, jb };
+            SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+            src.offset = jb;
+            dst.buffer = F->ggroup;
+            dst.size = gb;
+            SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        }
+        SDL_EndGPUCopyPass(copy);
+        SDL_ReleaseGPUTransferBuffer(dev, tb);
     }
     {
         SDL_GPUStorageBufferReadWriteBinding rw;
@@ -4077,31 +4171,23 @@ static void vout_prepass(SDL_GPUCommandBuffer *cmd)
         rw.buffer = F->gvout;
         pass = SDL_BeginGPUComputePass(cmd, NULL, 0, &rw, 1);
     }
-    for (uint32_t k = 0; k < njobs; k++) {
-        command *c = &F->cmds[jobs[k].cmd];
-        struct vsh_uniforms u = c->vu;
-        if (jobs[k].p != bound) {
-            SDL_BindGPUComputePipeline(pass, jobs[k].p);
-            SDL_BindGPUComputeStorageBuffers(pass, 0, &F->gblob, 1);
-            bound = jobs[k].p;
+    {
+        SDL_GPUBuffer *ro[5] = { F->gblob, F->gjob, F->ggroup, F->gconst,
+                                 P && P != F && P->gconst ? P->gconst : F->gconst };
+        uint32_t n = 0;
+        while (n < njobs) {
+            uint32_t m = n, first = (uint32_t)recs[n].info[2];
+            int32_t batch[4] = { (int32_t)first, 0, 0, 0 };
+            while (m < njobs && order[m].p == order[n].p)
+                m++;
+            uint32_t end = m < njobs ? (uint32_t)recs[m].info[2] : ngroups;
+            SDL_BindGPUComputePipeline(pass, jobs[order[n].k].p);
+            SDL_BindGPUComputeStorageBuffers(pass, 0, ro, 5);
+            SDL_PushGPUComputeUniformData(cmd, 0, batch, sizeof batch);
+            SDL_DispatchGPUCompute(pass, end - first, 1, 1);
+            vout_dispatches++;
+            n = m;
         }
-        u.interp[0] = (int32_t)c->vout_n;
-        u.interp[1] = jobs[k].alt ? c->vout_alt : c->vout_base;
-        u.info[3] = depth_rev;
-        u.blend_t[0] = 1.0f;
-        if (jobs[k].alt) {
-            memcpy(u.scale, c->vu.prev_scale, sizeof u.scale);
-            memcpy(u.offset, c->vu.prev_offset, sizeof u.offset);
-        }
-        SDL_PushGPUComputeUniformData(cmd, 0, &u, sizeof u);
-        if (jobs[k].alt) {
-            SDL_PushGPUComputeUniformData(cmd, 1, P->vconsts[c->vu.interp[0]], 192 * 16);
-            pushed = -2;        /* another frame's: this frame's pushed again next */
-        } else if (c->vu.info[2] != pushed) {
-            SDL_PushGPUComputeUniformData(cmd, 1, F->vconsts[c->vu.info[2]], 192 * 16);
-            pushed = c->vu.info[2];
-        }
-        SDL_DispatchGPUCompute(pass, (c->vout_n + 63) / 64, 1, 1);
     }
     SDL_EndGPUComputePass(pass);
     vout_verts += total;
@@ -4138,7 +4224,8 @@ static void upload_frame(SDL_GPUCommandBuffer *cmd)
             F->gblob = ensure_buffer(F->gblob, &F->gblob_size, bbytes,
                                      SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
         if (cbytes)
-            F->gconst = ensure_buffer(F->gconst, &F->gconst_size, cbytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+            F->gconst = ensure_buffer(F->gconst, &F->gconst_size, cbytes,
+                                      SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
         if (pbytes)
             prog_buf = ensure_buffer(prog_buf, &prog_buf_size, pbytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
         SDL_zero(tbi);
