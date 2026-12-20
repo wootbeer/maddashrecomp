@@ -1364,6 +1364,9 @@ static uint32_t rec_draws;
  * samplers, the fragment setup's constants, the viewport or scissor --
  * each a new binding for the driver (replay). */
 static uint32_t rec_pipes, rec_texsets, rec_ffs, rec_vps;
+/* The rest of replay: the frame's uploads, the vertex pre-pass, the
+ * profile's own submits (GPU profile on), and the whole of it. */
+static Uint64 rec_upload_ns, rec_prepass_ns, rec_prof_ns, rec_replay_ns;
 
 #define VOUT_BYTES 96           /* vout.vert's VOut: the vertex pre-pass's outputs, a vertex */
 static uint32_t vout_draws, vout_verts, vout_frames, vout_dispatches;   /* the vertex pre-pass, for the log */
@@ -1397,7 +1400,14 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
                     "%u the fragment constants, %u the viewport or scissor", (double)(now - last) / 1e9, rec_draws,
                     rec_decide_ns / 1e6, rec_draws ? rec_decide_ns / 1e3 / rec_draws : 0.0, rec_sdl_ns / 1e6,
                     rec_draws ? rec_sdl_ns / 1e3 / rec_draws : 0.0, rec_pipes, rec_texsets, rec_ffs, rec_vps);
+            SDL_Log("gfx: of the recording %.0f ms replaying frames: %.0f ms uploading their data, %.0f ms the "
+                    "vertex pre-pass, %.0f ms the GPU profile's submits, %.0f ms the rest (passes, targets, "
+                    "copies, textures looked up, bloom)", rec_replay_ns / 1e6, rec_upload_ns / 1e6,
+                    rec_prepass_ns / 1e6, rec_prof_ns / 1e6,
+                    (double)(Sint64)(rec_replay_ns - rec_upload_ns - rec_prepass_ns - rec_prof_ns - rec_decide_ns
+                                     - rec_sdl_ns) / 1e6);
             rec_decide_ns = rec_sdl_ns = 0;
+            rec_upload_ns = rec_prepass_ns = rec_prof_ns = rec_replay_ns = 0;
             rec_draws = rec_pipes = rec_texsets = rec_ffs = rec_vps = 0;
             last = now;
         }
@@ -4382,8 +4392,11 @@ static void prof_cut(SDL_GPUCommandBuffer **cmdp, int kind)
     Uint32 w, h;
     SDL_GPUTexture *ms = cur_target ? cur_target->ms : frame_ms;
 
+    Uint64 pt0;
+
     if (!prof_on || !prof_frame || !*cmdp)
         return;
+    pt0 = SDL_GetTicksNS();
     cur_size(&w, &h);
     SDL_zero(sg);
     sg.key = prof_place++ << 24 | (uint32_t)kind;
@@ -4400,6 +4413,7 @@ static void prof_cut(SDL_GPUCommandBuffer **cmdp, int kind)
     sg.submitted = SDL_GetTicksNS();
     *cmdp = SDL_AcquireGPUCommandBuffer(dev);
     prof_push(&sg);
+    rec_prof_ns += SDL_GetTicksNS() - pt0;
 }
 
 /* The frame's own submit (the window pass, after the profile's cuts):
@@ -4568,6 +4582,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
     int bloom = mdr_settings_get()->bloom;
     uint32_t bloom_at = UINT32_MAX;     /* the command after the frame's last 3D draw */
     int once = interp_once();
+    Uint64 replay_t0 = SDL_GetTicksNS(), ut;
 
     if (P && P != F && (!P->on_gpu || !P->vout_done)) {
         /* The frame blended from was never shown on its own (the game
@@ -4579,21 +4594,29 @@ static void replay(SDL_GPUCommandBuffer *cmd)
          * (Mad Dash's characters, running). */
         frame_data *f = F;
         F = P;
+        ut = SDL_GetTicksNS();
         upload_frame(cmd);
+        rec_upload_ns += SDL_GetTicksNS() - ut;
         if (!F->vout_done) {
             F->vout_done = true;
+            ut = SDL_GetTicksNS();
             vout_prepass(cmd);
+            rec_prepass_ns += SDL_GetTicksNS() - ut;
         }
         F = f;
     }
     pic_draws = pic_novert = pic_nopipe = pic_skipped = 0;
     for (uint32_t k = 0; k < F->ncmds; k++)
         pic_draws += F->cmds[k].kind == CMD_DRAW;
+    ut = SDL_GetTicksNS();
     upload_frame(cmd);
+    rec_upload_ns += SDL_GetTicksNS() - ut;
     prof_cut(&cmd, 4);      /* the uploads, and any wait the queue had before this frame */
     if (!F->vout_done) {    /* once a frame: its programs' vertices, for every time it is shown */
         F->vout_done = true;
+        ut = SDL_GetTicksNS();
         vout_prepass(cmd);
+        rec_prepass_ns += SDL_GetTicksNS() - ut;
         prof_cut(&cmd, 5);
     }
     cur_target = NULL;
@@ -5047,6 +5070,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
     if (bloom_at == F->ncmds && replay_limit >= F->ncmds)     /* the last 3D draw was the frame's last command */
         bloom_pass(cmd, bloom);
     prof_cmd_out = cmd;
+    rec_replay_ns += SDL_GetTicksNS() - replay_t0;
 }
 
 /* Read the frame target back and write it as a BMP. Slow; debugging only. */
