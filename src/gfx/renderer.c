@@ -8586,6 +8586,30 @@ static void dequeue(frame_data **prev, frame_data **cur)
     take_over(prev, cur, o);
 }
 
+/* Android, Adreno: the GPU's clock (MHz) and how busy it was (%), from
+ * the kernel's files where the app may read them; -1 where not. For the
+ * second-by-second line when blending is held off: a clock still low
+ * after a quiet stretch (a load) or lowered by heat. */
+static void gpu_clock_and_busy(int *mhz, int *busy)
+{
+    *mhz = *busy = -1;
+#ifdef __ANDROID__
+    char b[64];
+    FILE *fp = fopen("/sys/class/kgsl/kgsl-3d0/gpuclk", "r");
+    if (fp) {
+        if (fgets(b, sizeof b, fp))
+            *mhz = (int)(atoll(b) / 1000000);
+        fclose(fp);
+    }
+    fp = fopen("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "r");
+    if (fp) {
+        if (fgets(b, sizeof b, fp))
+            *busy = atoi(b);
+        fclose(fp);
+    }
+#endif
+}
+
 void mdr_gfx_main_loop(void)
 {
     frame_data *cur = NULL, *prev = NULL;
@@ -8626,6 +8650,24 @@ void mdr_gfx_main_loop(void)
             /* Two seconds in a row: one short stall (a load, a pipeline made
              * the first time, an effect starting) turned blending off for five
              * seconds, again and again through episode 9's and 10's bosses. */
+            /* This second, for the line below when blending is held off
+             * (the 5 s log shows one second in five: the dips fell
+             * between). */
+            static char sec_before[320];
+            char sec[320];
+            {
+                static uint32_t draws_seen;
+                uint32_t dn = rec_draws >= draws_seen ? rec_draws - draws_seen : rec_draws;
+                int mhz, busy;
+                draws_seen = rec_draws;
+                gpu_clock_and_busy(&mhz, &busy);
+                snprintf(sec, sizeof sec, "%.0f fps, %.0f game frames, %u draws recorded; %.0f ms pairing, %.0f "
+                         "recording, %.0f waiting for the window, %.0f submitting; GPU about %.1f ms a frame, "
+                         "clock %d MHz, %d%% busy", shown, games, dn,
+                         (double)SDL_GetAtomicU32(&pair_us) / 1e3 / secs, main_record_ns / 1e6 / secs,
+                         main_wait_ns / 1e6 / secs, main_submit_ns / 1e6 / secs,
+                         gpu_frames ? gpu_busy_ns / 1e6 / gpu_frames : 0.0, mhz, busy);
+            }
             bad_windows = want && interp_ok && games > 30 && shown < games * 1.5 ? bad_windows + 1 : 0;
             if (bad_windows >= 2) {
                 bad_windows = 0;
@@ -8633,9 +8675,12 @@ void mdr_gfx_main_loop(void)
                 retry_at = now + 5000000000ull;
                 SDL_Log("interp: off for 5 s: %.0f fps on screen for %.0f game frames, %u skipped", shown, games,
                         skipped);
+                SDL_Log("interp: the second before: %s", sec_before);
+                SDL_Log("interp: this second: %s", sec);
             } else if (!interp_ok && now >= retry_at) {
                 interp_ok = true;
             }
+            SDL_strlcpy(sec_before, sec, sizeof sec_before);
             main_match_ns = (Uint64)SDL_SetAtomicU32(&pair_us, 0) * 1000;
             if ((log_n + 1) % 5 == 0) {   /* with the line below: the draws' shaders and the recording's costs */
                 uint32_t own, interpreted, bgp;
