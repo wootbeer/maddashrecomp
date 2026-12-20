@@ -73,7 +73,10 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    with the window clip (0,0 640x240 / 0,240 640x240); HUD Edges judges
    each piece in its view (views_now from 3D draws' viewports and
    scissors, "d3d: views" in the log), the markers on the shared progress
-   line stay with it. 3-4 players (quarters) not yet seen.
+   line stay with it. 3-4 players (quarters) not yet seen. Open: at a
+   race's end ("You win") the item globe went back to the middle for about
+   a second; "d3d: HUD edges, frame N" lines now say why (no race,
+   backdrop, or lying over a middle piece, with both rectangles).
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under

@@ -2452,8 +2452,11 @@ static void views_log(void)
     SDL_Log("d3d: views:%s", line);
 }
 
+static void hud_why_frame(void);
+
 static void wide_frame(void)
 {
+    hud_why_frame();
     boxes_frame();
     lines_frame();
     wide_last = wide_now;
@@ -2478,20 +2481,51 @@ static void wide_add(float lo, float hi, float top, float bot)
  * it (split-screen, the racers' markers on the shared progress line between
  * the views, all at its left end at the start; the item globe, 60 wide,
  * touches the line's end with its middle off it). */
-static bool over_wide(float lo, float hi, float top, float bot)
+static bool over_wide(float lo, float hi, float top, float bot, float under[4])
 {
     const wide_set *b[2] = { &wide_now, &wide_last };
     float mx = (lo + hi) * 0.5f;
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < b[k]->n; i++) {
             const float *r = b[k]->r[i];
-            if (lo < r[1] && hi > r[0] && top < r[3] && bot > r[2])
+            if ((lo < r[1] && hi > r[0] && top < r[3] && bot > r[2]) ||
+                (top <= r[3] + 2.0f && bot >= r[2] - 2.0f &&
+                 ((mx >= r[0] && mx <= r[1]) || (hi - lo <= 40.0f && lo < r[1] && hi > r[0])))) {
+                memcpy(under, r, sizeof(float) * 4);
                 return true;
-            if (top <= r[3] + 2.0f && bot >= r[2] - 2.0f &&
-                ((mx >= r[0] && mx <= r[1]) || (hi - lo <= 40.0f && lo < r[1] && hi > r[0])))
-                return true;
+            }
         }
     return false;
+}
+
+/* HUD Edges, why this frame's top-left pieces went where they did: logged
+ * when it changes (a piece seen back in the middle for a moment). */
+static struct hud_why {
+    int edged, over, backdrop, no_race;
+    float piece[4], under[4];           /* the last piece kept in the middle by over_wide, and what it lay on */
+} hud_why_now, hud_why_said;
+
+static void hud_why_frame(void)
+{
+    struct hud_why *n = &hud_why_now, *s = &hud_why_said;
+    static int lines;
+    if (mdr_settings_get()->hud_edges && (n->edged || s->edged) && lines < 400 &&
+        (!n->edged != !s->edged || !n->over != !s->over || !n->backdrop != !s->backdrop ||
+         !n->no_race != !s->no_race)) {
+        if (n->over)
+            SDL_Log("d3d: HUD edges, frame %llu: %d top-left pieces out, %d in the middle (backdrop %d, no race %d, "
+                    "%d over the middle's pieces: %.0f-%.0f x %.0f-%.0f on %.0f-%.0f x %.0f-%.0f)",
+                    (unsigned long long)mdr_gfx_frame_count(), n->edged, n->over + n->backdrop + n->no_race,
+                    n->backdrop, n->no_race, n->over, n->piece[0], n->piece[1], n->piece[2], n->piece[3],
+                    n->under[0], n->under[1], n->under[2], n->under[3]);
+        else
+            SDL_Log("d3d: HUD edges, frame %llu: %d top-left pieces out, %d in the middle (backdrop %d, no race %d)",
+                    (unsigned long long)mdr_gfx_frame_count(), n->edged, n->backdrop + n->no_race, n->backdrop,
+                    n->no_race);
+        *s = *n;
+        lines++;
+    }
+    memset(n, 0, sizeof *n);
 }
 
 static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
@@ -2511,18 +2545,28 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
         return q;
     }
     q.k = (4.0f / 3.0f) / mdr_widescreen_ratio();
-    if (mdr_settings_get()->hud_edges && !backdrop_frame && (race_now || race_last)) {
+    if (mdr_settings_get()->hud_edges) {
         /* The top-left group of a view on the screen's left edge (each
          * player's, split-screen) goes out to that edge: within a third of
          * the screen's height from the view's top (the HUD keeps its size
          * in a half-height view), in the view's left half. */
         float v[4] = { 0.0f, 0.0f, (float)rtw, (float)rth };
+        bool top_left;
         view_at((lo + hi) * 0.5f, (top + bot) * 0.5f, v);
         mid = v[0] + v[2] * 0.5f;
-        if (v[0] > 0.5f || !(bot <= v[1] + (float)rth / 3.0f && hi <= mid))
+        top_left = v[0] <= 0.5f && bot <= v[1] + (float)rth / 3.0f && hi <= mid;
+        if (backdrop_frame)
+            hud_why_now.backdrop += top_left;
+        else if (!race_now && !race_last)
+            hud_why_now.no_race += top_left;
+        else if (!top_left)
             wide_add(lo, hi, top, bot);
-        else if (!over_wide(lo, hi, top, bot))
-            q.at = -1.0f;
+        else if (!over_wide(lo, hi, top, bot, hud_why_now.under))
+            q.at = -1.0f, hud_why_now.edged++;
+        else {
+            hud_why_now.over++;
+            hud_why_now.piece[0] = lo, hud_why_now.piece[1] = hi, hud_why_now.piece[2] = top, hud_why_now.piece[3] = bot;
+        }
     }
     return q;
 }
