@@ -127,8 +127,13 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    5 s. GPU profile: not pixels (one-pixel draws saved ~2 ms of 10); per
    draw work. The vertex pre-pass now runs one dispatch a program, not a
    draw: busy stretches' pre-pass 3.1-3.9 ms -> 1.2-1.3, 90-114 fps there
-   and blending never held off in a Tiki race (3 times before). Left: the
-   draws themselves (busiest: 6.2 ms a game frame, 4.9 the in-between).
+   and blending never held off in a Tiki race (3 times before). The
+   frame's uploads now go through one kept, cycled staging buffer (a new
+   one a frame cost ~5 ms of each game frame): busiest recording 615 ->
+   ~350 ms a second, 18 of 22 windows at 120 fps, the lowest 92 (GPU
+   10.8 ms then: the dips left are the GPU's). Log lines every 5 s split
+   the recording (per draw, uploads, pre-pass). Left: GPU time in the
+   busiest stretches; uploads copy up to 12 MB a game frame (~1 ms).
 
 ## Testing
 
