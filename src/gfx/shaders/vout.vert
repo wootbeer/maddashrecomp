@@ -10,7 +10,11 @@ struct VOut { vec4 pos; vec4 tc[4]; uint d0, d1; float fog, psize; };
 layout(set = 0, binding = 0, std430) readonly buffer Outs { VOut cv[]; };
 layout(set = 0, binding = 1, std430) readonly buffer PrevOuts { VOut pv[]; };
 
-layout(set = 1, binding = 0, std140) uniform Draw {
+// Each draw's record, at its command's place (drawn as instance
+// firstInstance): no uniforms pushed a draw, which made SDL bind every
+// descriptor set again for each draw (on the RP6 each draw's own cost was
+// over half the main pass).
+struct DrawRec {
     // x this frame's first output, y the partner's in the frame before
     // (-1: not blended), z the partner's vertex count, w 1 to tint.
     ivec4 base;
@@ -21,6 +25,7 @@ layout(set = 1, binding = 0, std140) uniform Draw {
     // x, y the smallest and largest point sizes (y 0: none).
     vec4  pt;
 };
+layout(set = 0, binding = 2, std430) readonly buffer Draws { DrawRec dr[]; };
 
 layout(location = 0) out vec4 v_diffuse;
 layout(location = 1) out vec4 v_specular;
@@ -45,6 +50,9 @@ bool blendable(vec4 a, vec4 b)
 
 void main()
 {
+    DrawRec D = dr[gl_InstanceIndex];
+    ivec4 base = D.base;
+    vec4 t = D.t, pt = D.pt;
     int vi = t.y != 0.0 ? gl_VertexIndex >> 2 : gl_VertexIndex;
     VOut c = cv[base.x + vi];
     vec4 pos = c.pos, tc0 = c.tc[0], tc1 = c.tc[1], tc2 = c.tc[2], tc3 = c.tc[3];

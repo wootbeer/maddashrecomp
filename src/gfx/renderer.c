@@ -3242,7 +3242,7 @@ static bool init_here(int width, int height)
     vsh_vs = make_shader_sb(vsh_vert_spv, sizeof vsh_vert_spv, SDL_GPU_SHADERSTAGE_VERTEX, 0, 3, 5);
     if (!vsh_vs)
         SDL_Log("gfx: no GPU vertex programs (%s); they run on the CPU", SDL_GetError());
-    vout_vs = make_shader_sb(vout_vert_spv, sizeof vout_vert_spv, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2);
+    vout_vs = make_shader_sb(vout_vert_spv, sizeof vout_vert_spv, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, 3);
     fvf_vs = make_shader_sb(fvf_vert_spv, sizeof fvf_vert_spv, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 2);
     if (!fvf_vs)
         SDL_Log("gfx: no GPU fixed-function vertices (%s); they run on the CPU", SDL_GetError());
@@ -3366,6 +3366,8 @@ static struct {
     mdr_ff_uniforms ff;
 } rec;
 static float blend;
+static SDL_GPUBuffer *vout_rec_buf;   /* vout.vert's records (vout_recs_up) */
+static Uint32 vout_rec_size;
 static bool interp_tint;    /* MDR_INTERP_TINT=1: unpaired draws magenta when blending */
 
 static void bind_geometry(SDL_GPURenderPass *pass, int gpu, const command *c)
@@ -3380,12 +3382,12 @@ static void bind_geometry(SDL_GPURenderPass *pass, int gpu, const command *c)
     } else if (gpu == 2) {
         SDL_GPUBuffer *sb[2] = { F->gblob, pblob };
         SDL_BindGPUVertexStorageBuffers(pass, 0, sb, 2);
-    } else if (gpu == 3) {      /* the vertex pre-pass's outputs, and the frame before's */
-        SDL_GPUBuffer *sb[2] = { F->gvout, P && P->gvout ? P->gvout : F->gvout };
-        SDL_BindGPUVertexStorageBuffers(pass, 0, sb, 2);
+    } else if (gpu == 3) {      /* the vertex pre-pass's outputs, and the frame before's; the records */
+        SDL_GPUBuffer *sb[3] = { F->gvout, P && P->gvout ? P->gvout : F->gvout, vout_rec_buf };
+        SDL_BindGPUVertexStorageBuffers(pass, 0, sb, 3);
     } else if (gpu == 4) {      /* the pre-pass's outputs, both from this frame (vout_alt) */
-        SDL_GPUBuffer *sb[2] = { F->gvout, F->gvout };
-        SDL_BindGPUVertexStorageBuffers(pass, 0, sb, 2);
+        SDL_GPUBuffer *sb[3] = { F->gvout, F->gvout, vout_rec_buf };
+        SDL_BindGPUVertexStorageBuffers(pass, 0, sb, 3);
     } else {
         /* From the draw's first vertex (drawn with a vertex offset taking
          * it back off the indices); slot 1 the paired draw's, or its own. */
@@ -4615,6 +4617,90 @@ static void push_consts(SDL_GPUCommandBuffer *cmd, const command *c, float t)
     consts_p = prev >= 0 ? P : NULL;
 }
 
+/* vout.vert's records, one a command (read by the draws from the vertex
+ * pre-pass as instance firstInstance, the command's place): the outputs,
+ * and its partner's in the frame before when it blends (made there too).
+ * Put up once a picture shown, before its passes. Pushed as uniforms a
+ * draw, SDL bound every descriptor set again for each draw: on the RP6
+ * (Tiki Village's busy stretches, 1100 draws) each draw's own cost was
+ * over half the main pass (GPU profile 5: one triangle a draw, 2.7-3.3
+ * of 5 ms). */
+typedef struct { int32_t base[4]; float t[4], pt[4]; } vout_rec;
+static SDL_GPUTransferBuffer *vout_rec_tb;
+static Uint32 vout_rec_tb_size;
+
+static void vout_recs_up(SDL_GPUCommandBuffer *cmd)
+{
+    Uint32 bytes = F->ncmds * (Uint32)sizeof(vout_rec);
+    vout_rec *r;
+    float t = P ? blend : 1.0f;
+
+    if (!bytes || !F->gvout)
+        return;
+    if (!vout_rec_buf || vout_rec_size < bytes) {
+        SDL_GPUBufferCreateInfo bi;
+        if (vout_rec_buf)
+            SDL_ReleaseGPUBuffer(dev, vout_rec_buf);
+        SDL_zero(bi);
+        bi.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+        bi.size = bytes * 2;
+        vout_rec_buf = SDL_CreateGPUBuffer(dev, &bi);
+        vout_rec_size = vout_rec_buf ? bi.size : 0;
+    }
+    if (!vout_rec_tb || vout_rec_tb_size < bytes) {
+        SDL_GPUTransferBufferCreateInfo tbi;
+        if (vout_rec_tb)
+            SDL_ReleaseGPUTransferBuffer(dev, vout_rec_tb);
+        SDL_zero(tbi);
+        tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        tbi.size = bytes * 2;
+        vout_rec_tb = SDL_CreateGPUTransferBuffer(dev, &tbi);
+        vout_rec_tb_size = vout_rec_tb ? tbi.size : 0;
+    }
+    if (!vout_rec_buf || !vout_rec_tb)
+        return;
+    r = SDL_MapGPUTransferBuffer(dev, vout_rec_tb, true);
+    if (!r)
+        return;
+    for (uint32_t i = 0; i < F->ncmds; i++) {
+        const command *c = &F->cmds[i];
+        vout_rec *u = &r[i];
+        if (c->kind != CMD_DRAW || !c->vsh || c->vout_base < 0) {
+            SDL_memset(u, 0, sizeof *u);
+            continue;
+        }
+        /* drawn as 4 (replay's bind): its outputs on the frame before's constants */
+        bool alt = c->consts_only && c->vout_alt >= 0 && P && blend < 1.0f;
+        const command *pc = P && t < 1.0f && !c->unpaired && c->vu.interp[0] >= 0
+                            && c->pair_prev < P->ncmds && P->gvout ? &P->cmds[c->pair_prev] : NULL;
+        u->base[0] = c->vout_base;
+        u->base[1] = pc && pc->vsh && pc->vout_base >= 0 ? pc->vout_base : -1;
+        u->base[2] = u->base[1] >= 0 ? (int32_t)pc->vout_n : 0;
+        if (alt) {
+            u->base[1] = c->vout_alt;
+            u->base[2] = (int32_t)c->vout_n;
+        }
+        if (prof_frame && prof_skip == 5)
+            u->base[1] = -1;     /* measuring: the partner's outputs not read */
+        u->base[3] = P && interp_tint && c->unpaired && !c->consts_only;   /* replay's tint, for gpu 3 */
+        u->t[0] = t;
+        u->t[1] = c->vu.blend_t[1];
+        u->t[2] = c->vu.blend_t[2];
+        u->t[3] = c->vu.blend_t[3];
+        u->pt[0] = c->vu.scale[3];
+        memcpy(&u->pt[1], &c->vu.interp[3], sizeof u->pt[1]);
+        u->pt[2] = u->pt[3] = 0.0f;
+    }
+    SDL_UnmapGPUTransferBuffer(dev, vout_rec_tb);
+    {
+        SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTransferBufferLocation src = { vout_rec_tb, 0 };
+        SDL_GPUBufferRegion dst = { vout_rec_buf, 0, bytes };
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        SDL_EndGPUCopyPass(copy);
+    }
+}
+
 static void replay(SDL_GPUCommandBuffer *cmd)
 {
     Uint64 rt0 = 0, rt1 = 0;
@@ -4650,6 +4736,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
         pic_draws += F->cmds[k].kind == CMD_DRAW;
     ut = SDL_GetTicksNS();
     upload_frame(cmd);
+    vout_recs_up(cmd);
     rec_upload_ns += SDL_GetTicksNS() - ut;
     prof_cut(&cmd, 4);      /* the uploads, and any wait the queue had before this frame */
     if (!F->vout_done) {    /* once a frame: its programs' vertices, for every time it is shown */
@@ -4726,7 +4813,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             gpu = 1;
         else if (c->fvf >= 0 && !(cpu_vsh && c->has_cpu) && fvf_vs && F->gblob)
             gpu = 2;
-        if (gpu == 1 && c->vout_base >= 0 && F->gvout)
+        if (gpu == 1 && c->vout_base >= 0 && F->gvout && vout_rec_buf)
             gpu = 3;                /* its vertices from the vertex pre-pass */
         if ((c->vsh || c->fvf >= 0) && !gpu && !c->has_cpu) {
             pic_novert++;
@@ -5040,29 +5127,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 SDL_PushGPUVertexUniformData(cmd, 0, &c->vu, sizeof c->vu);
                 push_consts(cmd, c, t);
             } else if (gpu == 3) {
-                /* vout.vert's Draw: the outputs, and its partner's in the
-                 * frame before when it blends (it was made there too) */
-                struct { int32_t base[4]; float t[4], pt[4]; } u;
-                const command *pc = P && t < 1.0f && !c->unpaired && c->vu.interp[0] >= 0
-                                    && c->pair_prev < P->ncmds && P->gvout ? &P->cmds[c->pair_prev] : NULL;
-                u.base[0] = c->vout_base;
-                u.base[1] = pc && pc->vsh && pc->vout_base >= 0 ? pc->vout_base : -1;
-                u.base[2] = u.base[1] >= 0 ? (int32_t)pc->vout_n : 0;
-                if (bind == 4) {        /* its outputs on the frame before's constants */
-                    u.base[1] = c->vout_alt;
-                    u.base[2] = (int32_t)c->vout_n;
-                }
-                if (prof_frame && prof_skip == 5)
-                    u.base[1] = -1;     /* measuring: the partner's outputs not read */
-                u.base[3] = tint;
-                u.t[0] = t;
-                u.t[1] = c->vu.blend_t[1];
-                u.t[2] = c->vu.blend_t[2];
-                u.t[3] = c->vu.blend_t[3];
-                u.pt[0] = c->vu.scale[3];
-                memcpy(&u.pt[1], &c->vu.interp[3], sizeof u.pt[1]);
-                u.pt[2] = u.pt[3] = 0.0f;
-                SDL_PushGPUVertexUniformData(cmd, 0, &u, sizeof u);
+                /* vout.vert's record: put up before the passes (vout_recs_up) */
             } else {
                 F->fvf_us[c->fvf].blend_t[0] = t;
                 F->fvf_us[c->fvf].blend_t[1] = depth_rev;
@@ -5070,7 +5135,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
                 SDL_PushGPUVertexUniformData(cmd, 0, &F->fvf_us[c->fvf], sizeof F->fvf_us[0]);
             }
             SDL_DrawGPUIndexedPrimitives(pass, prof_frame && prof_skip == 4 && c->vsh_index_count > 3 ? 3
-                                         : c->vsh_index_count, 1, c->vsh_first_index, 0, 0);
+                                         : c->vsh_index_count, 1, c->vsh_first_index, 0, gpu == 3 ? i : 0);
             prof_draws++;
         } else {
             float b[4] = { P ? blend : 1.0f, P && c->prev_vbase >= 0 ? 1.0f : 0.0f,
