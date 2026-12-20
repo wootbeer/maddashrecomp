@@ -4736,7 +4736,6 @@ static void replay(SDL_GPUCommandBuffer *cmd)
         pic_draws += F->cmds[k].kind == CMD_DRAW;
     ut = SDL_GetTicksNS();
     upload_frame(cmd);
-    vout_recs_up(cmd);
     rec_upload_ns += SDL_GetTicksNS() - ut;
     prof_cut(&cmd, 4);      /* the uploads, and any wait the queue had before this frame */
     if (!F->vout_done) {    /* once a frame: its programs' vertices, for every time it is shown */
@@ -4746,6 +4745,10 @@ static void replay(SDL_GPUCommandBuffer *cmd)
         rec_prepass_ns += SDL_GetTicksNS() - ut;
         prof_cut(&cmd, 5);
     }
+    /* after the pre-pass: it places each draw's outputs (vout_base) */
+    ut = SDL_GetTicksNS();
+    vout_recs_up(cmd);
+    rec_upload_ns += SDL_GetTicksNS() - ut;
     cur_target = NULL;
     replay_frames++;
     bg_collect();
