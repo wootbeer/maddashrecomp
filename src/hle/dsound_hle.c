@@ -275,8 +275,19 @@ void sub_00283A21(void)
     g_esp += 4;
 }
 
-/* IDirectSound_CommitDeferredSettings(pDS) */
-void sub_00283872(void) { RETURN(4, DS_OK); }
+/* IDirectSound_CommitDeferredSettings(pDS). Mad Dash passes dwApply 1
+ * (DS3D_DEFERRED) to every SetPosition, which DirectSound holds until this
+ * call; we apply each at once, at most a frame early if the game commits
+ * every frame. Logged the first time to see whether it does. */
+void sub_00283872(void)
+{
+    static bool told;
+    if (!told) {
+        told = true;
+        SDL_Log("dsound: CommitDeferredSettings called (deferred 3D settings are applied when set)");
+    }
+    RETURN(4, DS_OK);
+}
 
 /* ── DSP effects image ─────────────────────────────────────────────────
  * The title loads a DSP program (reverb and the like) and then reads and

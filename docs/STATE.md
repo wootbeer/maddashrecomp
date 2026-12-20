@@ -82,11 +82,14 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under
-   `MDR_DSOUND_TRACE=1`). Open: the menus' ambience against the music
-   (the cloud's files play no music), and the new sound (Xbox reverb,
-   corrected HRTF, crosstalk) in races: levels, clipping
-   (`MDR_AUDIO_STATS=1`), 5.1. 3936's per-bin code puts the front share
-   on a 3D voice's bins 6 and 8, not 6-7 (facts); we keep 6-7.
+   `MDR_DSOUND_TRACE=1`). New sound (Xbox reverb, corrected HRTF,
+   crosstalk) checked over a Tiki race in stereo: no clipping, peaks
+   -10 to -12 dBFS (highest -5.8), reverb only where the level sets a
+   room, no warnings. Gap check: every voice SetPosition is deferred
+   (apply 1) and applied at once; the first CommitDeferredSettings is
+   logged to see that the game commits. Open: 5.1, the menus' ambience
+   against the music. 3936's per-bin code puts the front share on a 3D
+   voice's bins 6 and 8, not 6-7 (facts); we keep 6-7.
 3. A boot hung once on Windows (frame 2, `interp 1`, 6x): the main thread
    polls a file request with Sleep(0) (0x0018C620 loop: request +4 <
    wanted; pump 0x0017B290), the stream worker (0x00180D10) waits on its
