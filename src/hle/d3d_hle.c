@@ -2481,18 +2481,23 @@ static void wide_add(float lo, float hi, float top, float bot)
  * (up to 40 pixels) and partly over it (split-screen, the racers' markers
  * on the shared progress line between the views, all at its left end at
  * the start; the item globe, 60 wide, touches the line's end with its
- * middle off it). Only clipping one is not lying on it: at each change
+ * middle off it). Only clipping one is not lying on it, and the piece
+ * kept in the middle must reach across the view's middle (mid), as a
+ * panel, the progress line or the countdown's top piece do: at each change
  * the countdown's figure (and by the look of it "You win") is drawn large
- * enough to clip the globe's corner (pipeworld: 113-255 x 133-275 against
- * the globe's 79-153 x 62-137), which then went back to the middle for
- * those frames. 2 pixels' tolerance for the panels' edges. */
-static bool over_wide(float lo, float hi, float top, float bot, float under[4])
+ * and off to the left, over the globe (pipeworld: 113-255 x 133-275, then
+ * 90-233 x 95-237 with the globe's middle on it, the globe 79-153 x
+ * 62-137), which then went back to the middle for those frames. 2 pixels'
+ * tolerance for the panels' edges. */
+static bool over_wide(float lo, float hi, float top, float bot, float mid, float under[4])
 {
     const wide_set *b[2] = { &wide_now, &wide_last };
     float mx = (lo + hi) * 0.5f, my = (top + bot) * 0.5f;
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < b[k]->n; i++) {
             const float *r = b[k]->r[i];
+            if (r[0] >= mid || r[1] <= mid)
+                continue;
             if ((mx >= r[0] - 2.0f && mx <= r[1] + 2.0f && my >= r[2] - 2.0f && my <= r[3] + 2.0f) ||
                 (top <= r[3] + 2.0f && bot >= r[2] - 2.0f &&
                  ((lo >= r[0] - 2.0f && hi <= r[1] + 2.0f) || (hi - lo <= 40.0f && lo < r[1] && hi > r[0])))) {
@@ -2566,7 +2571,7 @@ static squeeze_t hud_squeeze_of(float x0, float x1, float y0, float y1)
             hud_why_now.no_race += top_left;
         else if (!top_left)
             wide_add(lo, hi, top, bot);
-        else if (!over_wide(lo, hi, top, bot, hud_why_now.under))
+        else if (!over_wide(lo, hi, top, bot, mid, hud_why_now.under))
             q.at = -1.0f, hud_why_now.edged++;
         else {
             hud_why_now.over++;
