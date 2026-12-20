@@ -77,7 +77,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    went back to the middle at each countdown figure and at "You win": the
    figure, drawn large off to the left, lay over it and over_wide kept it
    with it; now its middle must be on a piece that reaches across the
-   view's middle (to confirm on Windows; "d3d: HUD edges, frame N" lines
+   view's middle (confirmed on Windows; "d3d: HUD edges, frame N" lines
    say why a top-left piece stays in the middle).
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
