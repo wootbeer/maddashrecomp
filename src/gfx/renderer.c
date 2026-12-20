@@ -1367,6 +1367,10 @@ static uint32_t rec_pipes, rec_texsets, rec_ffs, rec_vps;
 /* The rest of replay: the frame's uploads, the vertex pre-pass, the
  * profile's own submits (GPU profile on), and the whole of it. */
 static Uint64 rec_upload_ns, rec_prepass_ns, rec_prof_ns, rec_replay_ns;
+/* Of the uploads: getting the staging memory, copying into it, and how
+ * much, over how many frames. */
+static Uint64 rec_up_map_ns, rec_up_copy_ns, rec_up_bytes;
+static uint32_t rec_up_frames;
 
 #define VOUT_BYTES 96           /* vout.vert's VOut: the vertex pre-pass's outputs, a vertex */
 static uint32_t vout_draws, vout_verts, vout_frames, vout_dispatches;   /* the vertex pre-pass, for the log */
@@ -1406,6 +1410,13 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
                     rec_prepass_ns / 1e6, rec_prof_ns / 1e6,
                     (double)(Sint64)(rec_replay_ns - rec_upload_ns - rec_prepass_ns - rec_prof_ns - rec_decide_ns
                                      - rec_sdl_ns) / 1e6);
+            SDL_Log("gfx: the uploads: %u frames, %.1f MB a frame; %.0f ms getting the staging memory, %.0f ms "
+                    "copying into it, %.0f ms the copy pass", rec_up_frames,
+                    rec_up_frames ? (double)rec_up_bytes / rec_up_frames / 1e6 : 0.0, rec_up_map_ns / 1e6,
+                    rec_up_copy_ns / 1e6,
+                    (double)(Sint64)(rec_upload_ns - rec_up_map_ns - rec_up_copy_ns) / 1e6);
+            rec_up_map_ns = rec_up_copy_ns = rec_up_bytes = 0;
+            rec_up_frames = 0;
             rec_decide_ns = rec_sdl_ns = 0;
             rec_upload_ns = rec_prepass_ns = rec_prof_ns = rec_replay_ns = 0;
             rec_draws = rec_pipes = rec_texsets = rec_ffs = rec_vps = 0;
@@ -4243,11 +4254,32 @@ static void upload_frame(SDL_GPUCommandBuffer *cmd)
                                       SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
         if (pbytes)
             prog_buf = ensure_buffer(prog_buf, &prog_buf_size, pbytes, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-        SDL_zero(tbi);
-        tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        tbi.size = tex_off + staging_len;
-        tb = SDL_CreateGPUTransferBuffer(dev, &tbi);
-        map = SDL_MapGPUTransferBuffer(dev, tb, false);
+        /* One staging buffer kept from frame to frame, cycled (SDL hands
+         * back one the GPU is done with), grown when a frame needs more.
+         * A new one a frame (several MB) cost the RP6 about 5 ms of each
+         * game frame in Tiki Village's busy stretches: most of the
+         * recording, which held interpolation back. */
+        static SDL_GPUTransferBuffer *up_tb;
+        static Uint32 up_tb_size;
+        Uint32 need = tex_off + staging_len;
+        Uint64 m0 = SDL_GetTicksNS(), m1;
+        if (!up_tb || up_tb_size < need) {
+            if (up_tb)
+                SDL_ReleaseGPUTransferBuffer(dev, up_tb);
+            SDL_zero(tbi);
+            tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            tbi.size = (need + need / 4 + 0xFFFFF) & ~0xFFFFFu;     /* room to grow, whole MB */
+            up_tb = SDL_CreateGPUTransferBuffer(dev, &tbi);
+            up_tb_size = up_tb ? tbi.size : 0;
+        }
+        tb = up_tb;
+        map = tb ? SDL_MapGPUTransferBuffer(dev, tb, true) : NULL;
+        m1 = SDL_GetTicksNS();
+        rec_up_map_ns += m1 - m0;
+        if (!map)
+            return;
+        rec_up_bytes += need;
+        rec_up_frames++;
         memcpy(map, F->verts, vbytes);
         memcpy(map + vbytes, F->indices, ibytes);
         memcpy(map + boff, F->blob, F->nblob + 8 < bbytes ? F->nblob + 8 : bbytes);
@@ -4255,6 +4287,7 @@ static void upload_frame(SDL_GPUCommandBuffer *cmd)
         memcpy(map + poff, F->progs, pbytes);
         memcpy(map + tex_off, staging, staging_len);
         SDL_UnmapGPUTransferBuffer(dev, tb);
+        rec_up_copy_ns += SDL_GetTicksNS() - m1;
 
         copy = SDL_BeginGPUCopyPass(cmd);
         {
@@ -4284,7 +4317,6 @@ static void upload_frame(SDL_GPUCommandBuffer *cmd)
             SDL_UploadToGPUTexture(copy, &src, &dst, false);
         }
         SDL_EndGPUCopyPass(copy);
-        SDL_ReleaseGPUTransferBuffer(dev, tb);
     }
 }
 
