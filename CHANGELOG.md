@@ -12,7 +12,9 @@
   Recomp (draws no longer wait behind pipelines the driver never finishes),
   and Lossless Scaling frame generation with your own Lossless.dll
   (experimental; the DLL chosen is copied into the app), and its own icon
-  (the paw). Tested on a Retroid Pocket 6: a race at a steady 60 fps.
+  (the paw). Tested on a Retroid Pocket 6: a race at a steady 60 fps, and
+  at 120 with frame interpolation (in the handheld's highest performance
+  mode).
 
 - Sound > Output: Mono (one speaker; both sides mixed as the Xbox's mono
   setting does).

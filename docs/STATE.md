@@ -143,7 +143,12 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    16): 26 of 34 windows at 120 fps, 111-119 in most busy ones; blending
    held off twice, once at the race's start (pipelines made, the driver's
    cache saved just before) and once at its busiest (1300 draws, pairing
-   8 ms a game frame).
+   8 ms a game frame). The dip's seconds (log 17, logged since a26d752):
+   GPU 64-69% busy at 550-615 MHz, the main thread half waiting -- the
+   clock not raised. In the RP6's highest performance mode (log 18) a
+   whole race at 120, blending never held off. README says so. Not done:
+   submitting the scene before waiting for the window (overlap; the blend
+   would be predicted, not measured).
 
 ## Testing
 

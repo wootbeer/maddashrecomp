@@ -88,7 +88,11 @@ folder instead.
 
 Options (F1) > Advanced > Frame gen.:  
 **Interp.** blends the game's own frames (ours), in races; menus are shown
-as drawn.  
+as drawn. On Android it wants a 120 Hz screen, and on a handheld its
+highest performance mode: on a Retroid Pocket 6 at its default the GPU's
+clock stays low and the busiest stretches of a race dropped to 80-90 fps
+(blending is then held off for a few seconds); at the highest, a whole
+race held 120.  
 **LS 2x/3x/4x** uses Lossless Scaling's frame generation (LSFG 3.1) to show
 two to four pictures per game frame, 120 to 240 fps from the game's 60, so
 it wants a screen that fast. It needs your own copy of
