@@ -97,7 +97,8 @@ static SDL_EnumerationResult SDLCALL iso_cb(void *userdata, const char *dirname,
     size_t n = strlen(fname);
 
     if ((n > 4 && SDL_strcasecmp(fname + n - 4, ".iso") == 0) ||
-        (n > 5 && SDL_strcasecmp(fname + n - 5, ".xiso") == 0)) {
+        (n > 5 && SDL_strcasecmp(fname + n - 5, ".xiso") == 0) ||
+        (n > 4 && SDL_strcasecmp(fname + n - 4, ".chd") == 0)) {
         if (f->count++ == 0)
             join(f->path, sizeof f->path, dirname, fname);
     }

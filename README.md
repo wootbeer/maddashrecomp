@@ -56,7 +56,8 @@ For Windows, Linux / Steam Deck (Linux is untested so far) and Android
 
 You need Mad Dash Racing (USA), either:
 
-- a disc image (`.iso` / `.xiso`), or
+- a disc image (`.iso`, `.xiso`, or a compressed `.chd` made with
+  `chdman createdvd`), or
 - a folder with the extracted game (`default.xbe` and its `media` folder).
 
 default.xbe SHA-256:
@@ -117,7 +118,7 @@ release.
 - Needs Android 11 or newer, a 64-bit ARM device and Vulkan 1.1. Tested on
   a Retroid Pocket 6 (Adreno 740); other devices, and Mali GPUs in
   particular, are untested.
-- At the first start, **Game files > Disc image...** picks your `.iso`
+- At the first start, **Game files > Disc image...** picks your `.iso` or `.chd`
   with the system file picker; its files are copied into the app's private
   storage, so the image can be deleted afterwards.
 - The system Back button opens and closes the options menu (F1 on PC); its
@@ -194,6 +195,8 @@ Else:
   custom GPU drivers on Android
 - [glslang](https://github.com/KhronosGroup/glslang) (BSD and others, see
   its license): the game's vertex programs made into GPU shaders of their own
+- [libchdr](https://github.com/rtissera/libchdr) (BSD-3-Clause, with
+  LZMA SDK, miniz, Zstandard and dr_flac): CHD disc images
 - Orta Recomp and Concept of Love: the code this port started from
 
 ## License

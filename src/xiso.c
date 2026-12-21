@@ -12,11 +12,17 @@
  *
  * A left offset of 0xFFFF marks padding to the end of a sector. The image is
  * untrusted input: every offset is bounds-checked and names are filtered.
+ *
+ * The image is a plain file (.iso, .xiso) or a CHD (MAME's compressed hunks
+ * of data, read with libchdr: chdman createdvd or createraw of such an
+ * image). A CHD holds the same bytes in hunks of hunkbytes; one hunk is
+ * decoded at a time and kept for the reads after it.
  */
 
 #include "xiso.h"
 
 #include <SDL3/SDL.h>
+#include <libchdr/chd.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -34,7 +40,11 @@ static const uint64_t partition_offsets[] = {
 };
 
 struct mdr_xiso {
-    SDL_IOStream *io;
+    SDL_IOStream *io;           /* a plain image; NULL for a CHD */
+    chd_file     *chd;
+    uint8_t      *hunk;         /* the CHD's last decoded hunk */
+    uint32_t      hunk_bytes, hunk_count, hunk_at;
+    uint64_t      chd_size;
     uint64_t      partition;
     uint32_t      root_sector, root_size;
     int           entries_seen;
@@ -42,9 +52,89 @@ struct mdr_xiso {
 
 static bool read_at(mdr_xiso *iso, uint64_t offset, void *buf, size_t len)
 {
-    if (SDL_SeekIO(iso->io, (Sint64)offset, SDL_IO_SEEK_SET) < 0)
+    uint8_t *out = buf;
+
+    if (iso->io) {
+        if (SDL_SeekIO(iso->io, (Sint64)offset, SDL_IO_SEEK_SET) < 0)
+            return false;
+        return SDL_ReadIO(iso->io, buf, len) == len;
+    }
+    if (offset > iso->chd_size || len > iso->chd_size - offset) {
+        SDL_SetError("past the end of the image");
         return false;
-    return SDL_ReadIO(iso->io, buf, len) == len;
+    }
+    while (len) {
+        uint32_t h = (uint32_t)(offset / iso->hunk_bytes), in = (uint32_t)(offset % iso->hunk_bytes);
+        size_t n = SDL_min(len, (size_t)(iso->hunk_bytes - in));
+        if (h != iso->hunk_at) {
+            chd_error e = chd_read(iso->chd, h, iso->hunk);
+            if (e != CHDERR_NONE) {
+                iso->hunk_at = UINT32_MAX;
+                SDL_SetError("CHD hunk %u: %s", h, chd_error_string(e));
+                return false;
+            }
+            iso->hunk_at = h;
+        }
+        memcpy(out, iso->hunk + in, n);
+        out += n;
+        offset += n;
+        len -= n;
+    }
+    return true;
+}
+
+/* libchdr reads the file through these, so paths work as SDL opens them
+ * (UTF-8 on Windows, content URIs on Android). It closes the stream. */
+static uint64_t chd_io_size(void *io)
+{
+    Sint64 n = SDL_GetIOSize(io);
+    return n < 0 ? (uint64_t)-1 : (uint64_t)n;
+}
+
+static size_t chd_io_read(void *buf, size_t size, size_t count, void *io)
+{
+    return size && count ? SDL_ReadIO(io, buf, size * count) / size : 0;
+}
+
+static int chd_io_close(void *io)
+{
+    return SDL_CloseIO(io) ? 0 : -1;
+}
+
+static int chd_io_seek(void *io, int64_t offset, int whence)
+{
+    SDL_IOWhence w = whence == SEEK_CUR ? SDL_IO_SEEK_CUR : whence == SEEK_END ? SDL_IO_SEEK_END : SDL_IO_SEEK_SET;
+    return SDL_SeekIO(io, offset, w) < 0 ? -1 : 0;
+}
+
+static const core_file_callbacks chd_io = { chd_io_size, chd_io_read, chd_io_close, chd_io_seek };
+
+/* A CHD starts with "MComprHD". CD CHDs (createcd: 2352-byte sectors and
+ * subcode in 2448-byte units) are not Xbox discs. */
+static bool open_chd(mdr_xiso *iso, SDL_IOStream *io, char *err, size_t err_len)
+{
+    const chd_header *h;
+    chd_error e = chd_open_core_file_callbacks(&chd_io, io, CHD_OPEN_READ, NULL, &iso->chd);
+
+    if (e != CHDERR_NONE) {
+        snprintf(err, err_len, "cannot open the CHD: %s", chd_error_string(e));
+        return false;
+    }
+    h = chd_get_header(iso->chd);
+    if (!h->hunkbytes || h->unitbytes == 2448) {
+        snprintf(err, err_len, "this CHD is a CD image, not an Xbox DVD (make it with chdman createdvd)");
+        return false;
+    }
+    iso->hunk_bytes = h->hunkbytes;
+    iso->hunk_count = h->totalhunks;
+    iso->chd_size = h->logicalbytes;
+    iso->hunk_at = UINT32_MAX;
+    iso->hunk = SDL_malloc(h->hunkbytes);
+    if (!iso->hunk) {
+        snprintf(err, err_len, "out of memory");
+        return false;
+    }
+    return true;
 }
 
 mdr_xiso *mdr_xiso_open(const char *path, char *err, size_t err_len)
@@ -62,6 +152,23 @@ mdr_xiso *mdr_xiso_open(const char *path, char *err, size_t err_len)
         SDL_free(iso);
         return NULL;
     }
+    {
+        char magic[8];
+        if (SDL_ReadIO(iso->io, magic, sizeof magic) == sizeof magic && memcmp(magic, "MComprHD", 8) == 0) {
+            SDL_IOStream *io = iso->io;
+            iso->io = NULL;
+            if (SDL_SeekIO(io, 0, SDL_IO_SEEK_SET) < 0) {
+                snprintf(err, err_len, "cannot read %s: %s", path, SDL_GetError());
+                SDL_CloseIO(io);
+                mdr_xiso_close(iso);
+                return NULL;
+            }
+            if (!open_chd(iso, io, err, err_len)) {     /* libchdr closes io */
+                mdr_xiso_close(iso);
+                return NULL;
+            }
+        }
+    }
 
     for (i = 0; i < SDL_arraysize(partition_offsets); i++) {
         uint8_t vd[0x800];
@@ -78,8 +185,7 @@ mdr_xiso *mdr_xiso_open(const char *path, char *err, size_t err_len)
     }
 
     snprintf(err, err_len, "not an Xbox disc image (no XDVDFS volume found)");
-    SDL_CloseIO(iso->io);
-    SDL_free(iso);
+    mdr_xiso_close(iso);
     return NULL;
 }
 
@@ -87,7 +193,11 @@ void mdr_xiso_close(mdr_xiso *iso)
 {
     if (!iso)
         return;
-    SDL_CloseIO(iso->io);
+    if (iso->io)
+        SDL_CloseIO(iso->io);
+    if (iso->chd)
+        chd_close(iso->chd);
+    SDL_free(iso->hunk);
     SDL_free(iso);
 }
 
@@ -235,11 +345,8 @@ bool mdr_xiso_extract(mdr_xiso *iso, uint32_t sector, uint32_t size, const char 
     static uint8_t buf[1024 * 1024];
     SDL_IOStream *out;
     uint32_t left = size;
+    uint64_t at = iso->partition + (uint64_t)sector * SECTOR;
 
-    if (SDL_SeekIO(iso->io, (Sint64)(iso->partition + (uint64_t)sector * SECTOR), SDL_IO_SEEK_SET) < 0) {
-        snprintf(err, err_len, "cannot seek in disc image: %s", SDL_GetError());
-        return false;
-    }
     out = SDL_IOFromFile(dst_path, "wb");
     if (!out) {
         snprintf(err, err_len, "cannot create %s: %s", dst_path, SDL_GetError());
@@ -247,7 +354,7 @@ bool mdr_xiso_extract(mdr_xiso *iso, uint32_t sector, uint32_t size, const char 
     }
     while (left) {
         size_t n = left < sizeof buf ? left : sizeof buf;
-        if (SDL_ReadIO(iso->io, buf, n) != n) {
+        if (!read_at(iso, at, buf, n)) {
             snprintf(err, err_len, "disc image ended early: %s", SDL_GetError());
             SDL_CloseIO(out);
             return false;
@@ -257,6 +364,7 @@ bool mdr_xiso_extract(mdr_xiso *iso, uint32_t sector, uint32_t size, const char 
             SDL_CloseIO(out);
             return false;
         }
+        at += n;
         left -= (uint32_t)n;
         if (progress)
             progress(userdata, n);

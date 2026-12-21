@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+
+### Added
+
+- **CHD disc images.** Besides `.iso` and `.xiso`, the game files can come
+  from a compressed `.chd` image (made with MAME's `chdman createdvd`),
+  which takes about half the space.
+
 ## 0.2.0
 
 ### Added
