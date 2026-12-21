@@ -73,12 +73,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    with the window clip (0,0 640x240 / 0,240 640x240); HUD Edges judges
    each piece in its view (views_now from 3D draws' viewports and
    scissors, "d3d: views" in the log), the markers on the shared progress
-   line stay with it. 3-4 players (quarters) not yet seen. The item globe
-   went back to the middle at each countdown figure and at "You win": the
-   figure, drawn large off to the left, lay over it and over_wide kept it
-   with it; now its middle must be on a piece that reaches across the
-   view's middle (confirmed on Windows; "d3d: HUD edges, frame N" lines
-   say why a top-left piece stays in the middle).
+   line stay with it. 3-4 players (quarters) not yet seen.
 2. Races play on Windows (Tiki Village, the King's level): in-place level
    loads, sound effects (3D voices on the crosstalk mixbins), characters,
    music (no cut-outs heard in December; the race stream fed steadily under
@@ -122,38 +117,17 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    android_perf.c (GunValkyrie's, from Worms). Lossless Scaling built there
    too (as BattleTanx's): a picked DLL (content://) is copied to
    lossless_scaling/Lossless.dll (overlay.c take_picked_dll).
-   Interpolating (120 Hz, 1x): 120 fps most of a Tiki race; the busy
-   stretches (1100 draws) 82-111, and under 1.5x it holds blending off
-   5 s. GPU profile: not pixels (one-pixel draws saved ~2 ms of 10); per
-   draw work. The vertex pre-pass now runs one dispatch a program, not a
-   draw: busy stretches' pre-pass 3.1-3.9 ms -> 1.2-1.3, 90-114 fps there
-   and blending never held off in a Tiki race (3 times before). The
-   frame's uploads now go through one kept, cycled staging buffer (a new
-   one a frame cost ~5 ms of each game frame): busiest recording 615 ->
-   ~350 ms a second, 18 of 22 windows at 120 fps, the lowest 92 (GPU
-   10.8 ms then: the dips left are the GPU's). Log lines every 5 s split
-   the recording (per draw, uploads, pre-pass). GPU profile modes 5 (one
-   triangle a draw) and 6 (no blending reads): each draw's own cost was
-   over half the main pass (2.7-3.3 of ~5 ms), so the pre-pass draws read
-   their records from a buffer by instance (vout_recs_up, after the
-   pre-pass) instead of a uniform push a draw: game-frame pass 5.4 -> 4.6
-   ms at ~1080 draws, owner: looks right. Left: two in three draws change
-   textures, and SDL then binds every descriptor set again (not ours to
-   change without reordering draws or patching SDL). Profile off (log
-   16): 26 of 34 windows at 120 fps, 111-119 in most busy ones; blending
-   held off twice, once at the race's start (pipelines made, the driver's
-   cache saved just before) and once at its busiest (1300 draws, pairing
-   8 ms a game frame). The dip's seconds (log 17, logged since a26d752):
-   GPU 64-69% busy at 550-615 MHz, the main thread half waiting -- the
-   clock not raised. In the RP6's highest performance mode (log 18) a
-   whole race at 120, blending never held off (at 1.5x too, log 19). README says so.
-   3x (log 20): held off 7 times, even in light scenes, GPU 60-80% busy
-   at 615-680 MHz -- the pictures' turn-taking (wait, record, draw) is
-   the limit there; the owner settled on 2x (not yet run). PurpleVK
-   (a Turnip variant, log 21, its first run, 3x): held off 3 times, not 7;
-   submitting 25-50 ms a second (stock 200-500), GPU 56-74% at 615 MHz. Not done:
-   submitting the scene before waiting for the window (overlap; the blend
-   would be predicted, not measured).
+   Interpolating at 120 Hz (detail, logs 5-21:
+   `docs/archive/android-perf-dec-2026.md`): a Tiki race holds 120 fps
+   at 1x and 1.5x in the RP6's highest performance mode (at its default
+   the GPU clock stays low and the busiest stretches dip to 80-90); 3x
+   does not (pictures take turns: wait for the window, record, draw).
+   2x not yet run; untested on Windows since c38541e. Measuring:
+   `debug.maddashrecomp.gpu_profile` 1-6, the 5 s "gfx: recording / the
+   uploads" lines, "interp: the second before / this second". Not done:
+   submitting the scene before waiting for the window (the blend would
+   be predicted, not measured); texture changes rebind every descriptor
+   set in SDL (two draws in three).
 
 ## Testing
 

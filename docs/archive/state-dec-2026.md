@@ -42,3 +42,11 @@ The game's reverb is the mixer's I3DL2 reverb (Orta Recomp's), fed by
 SetI3DL2Listener from the game's preset table and each sound's I3DL2 room
 level; the DSP image is accepted, not run. Facts in
 `docs/maddash-facts.md`. Heard fine at Tiki Village (Cave environment).
+
+## HUD Edges: the item globe at the countdown and "You win"
+
+The item globe went back to the middle at each countdown figure and at
+"You win": the figure, drawn large off to the left, lay over it and
+over_wide kept it with it; now its middle must be on a piece that
+reaches across the view's middle (confirmed on Windows; "d3d: HUD
+edges, frame N" lines say why a top-left piece stays in the middle).
