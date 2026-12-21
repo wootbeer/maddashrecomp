@@ -23,13 +23,29 @@ public class MadDashActivity extends SDLActivity implements InputManager.InputDe
 
     /**
      * The game's arguments: none from the launcher's icon; from RelaunchActivity, the program
-     * another one started (--boot --program NAME --launch-data FILE).
+     * another one started (--boot --program NAME --launch-data FILE). This activity is the
+     * launcher's, so any app can start it: only those three are taken, not the rest of the command
+     * line (--data-dir, --log-dir, settings).
      */
     @Override
     protected String[] getArguments() {
         Intent intent = getIntent();
         String[] args = intent != null ? intent.getStringArrayExtra(RelaunchActivity.EXTRA_ARGS) : null;
-        return args != null ? args : new String[0];
+        if (args == null) {
+            return new String[0];
+        }
+        java.util.ArrayList<String> kept = new java.util.ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            if ("--boot".equals(args[i])) {
+                kept.add(args[i]);
+            } else if (("--program".equals(args[i]) || "--launch-data".equals(args[i])) && i + 1 < args.length) {
+                kept.add(args[i]);
+                kept.add(args[++i]);
+            } else {
+                Log.w(TAG, "argument not taken from the intent: " + args[i]);
+            }
+        }
+        return kept.toArray(new String[0]);
     }
 
     /**
@@ -45,7 +61,7 @@ public class MadDashActivity extends SDLActivity implements InputManager.InputDe
             return "ok:" + GpuDriverInstaller.install(mSingleton, android.net.Uri.parse(uri));
         } catch (Exception e) {
             Log.w(TAG, "GPU driver not installed", e);
-            return "error:" + e.getMessage();
+            return "error:" + (e.getMessage() != null ? e.getMessage() : e.toString());
         }
     }
 

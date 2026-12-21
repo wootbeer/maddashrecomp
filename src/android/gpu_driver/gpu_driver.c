@@ -28,6 +28,7 @@ void *gpu_driver_open(const char *driver_dir, const char *lib_name, const char *
     }
     if (!dlsym(h, "vkGetInstanceProcAddr")) {
         snprintf(err, err_len, "it has no vkGetInstanceProcAddr");
+        dlclose(h);
         return NULL;
     }
     return h;

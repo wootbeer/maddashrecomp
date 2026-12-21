@@ -2509,7 +2509,8 @@ static bool over_wide(float lo, float hi, float top, float bot, float mid, float
 }
 
 /* HUD Edges, why this frame's top-left pieces went where they did: logged
- * when it changes (a piece seen back in the middle for a moment). */
+ * when it changes (a piece seen back in the middle for a moment), with
+ * MDR_HUD_TRACE=1. */
 static struct hud_why {
     int edged, over, backdrop, no_race;
     float piece[4], under[4];           /* the last piece kept in the middle by over_wide, and what it lay on */
@@ -2518,8 +2519,10 @@ static struct hud_why {
 static void hud_why_frame(void)
 {
     struct hud_why *n = &hud_why_now, *s = &hud_why_said;
-    static int lines;
-    if (mdr_settings_get()->hud_edges && (n->edged || s->edged) && lines < 400 &&
+    static int lines, on = -1;
+    if (on < 0)
+        on = getenv("MDR_HUD_TRACE") && atoi(getenv("MDR_HUD_TRACE")) > 0;
+    if (on && mdr_settings_get()->hud_edges && (n->edged || s->edged) && lines < 400 &&
         (!n->edged != !s->edged || !n->over != !s->over || !n->backdrop != !s->backdrop ||
          !n->no_race != !s->no_race)) {
         if (n->over)

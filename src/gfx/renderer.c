@@ -1242,8 +1242,6 @@ static uint64_t spec_key_of(const uint32_t *progs, uint32_t nprogs, int32_t base
  * only a list of our own keys: a different build or a bad file is ignored. */
 #define PIPELINE_FILE_MAGIC 0x4C505044u /* "DPPL" */
 static bool warming;                     /* making the saved ones: do not save again */
-static Uint64 pipeline_ns;               /* time making them mid-game, for the timing log */
-static uint32_t pipelines_made;
 
 static void pipeline_file(char *path, size_t n)
 {
@@ -1374,16 +1372,8 @@ void mdr_gfx_take_pass_counts(uint32_t out[4])
     n_passes = n_seeds = n_snapshots = n_copies = 0;
 }
 
-static Uint64 swap_wait_ns;              /* waiting for a swapchain image, for the timing log */
 static SDL_AtomicU32 pair_us;            /* pairing (run_match), on whichever thread: the main loop's log */
-static Uint64 main_wait_ns, main_record_ns, main_match_ns;   /* ... and pairing frames (match_frames) */    /* the same, and recording frames: the main loop's log */
-
-uint64_t mdr_gfx_take_swap_wait_ns(void)
-{
-    Uint64 t = swap_wait_ns;
-    swap_wait_ns = 0;
-    return t;
-}
+static Uint64 main_wait_ns, main_record_ns, main_match_ns;   /* the main loop's log: waiting, recording, pairing */
 
 /* The main thread's recording by part, for the log: deciding each draw's
  * pipeline (setups' keys, lookups) and setting it and drawing (SDL). */
@@ -1488,15 +1478,6 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
     }
 }
 
-uint64_t mdr_gfx_take_pipeline_ns(uint32_t *made)
-{
-    Uint64 t = pipeline_ns;
-    *made = pipelines_made;
-    pipeline_ns = 0;
-    pipelines_made = 0;
-    return t;
-}
-
 static SDL_GPUGraphicsPipeline *make_pipeline(const mdr_pipeline_state *ps, SDL_GPUShader *spec_vs,
                                              SDL_GPUShader *spec_fs);
 static void add_pipeline(const mdr_pipeline_state *ps, SDL_GPUGraphicsPipeline *p, bool save);
@@ -1533,8 +1514,6 @@ static SDL_GPUGraphicsPipeline *get_pipeline(const mdr_pipeline_state *ps)
     add_pipeline(ps, p, !warming);
     if (!warming) {
         Uint64 dt = SDL_GetTicksNS() - t0;
-        pipeline_ns += dt;
-        pipelines_made++;
         if (dt > 50000000ull && !pipelines_async && !SDL_getenv("MDR_SYNC_PIPELINES")) {
             pipelines_async = true;
             SDL_Log("gfx: a pipeline took %.0f ms to make here: the ones draws need are made in the "
@@ -1922,12 +1901,14 @@ static void bg_watch(void)
 
     for (int t = 0; t < bg_nthreads; t++) {
         Uint32 b = SDL_GetAtomicU32(&bg_busy_ms[t]);
-        if (b && (!oldest || b < oldest))
+        if (b && (!oldest || (Sint32)(b - oldest) < 0))
             oldest = b;
-        if (b && now - b > 5000)
+        /* signed: a maker can set its start after `now` was read (or a
+         * millisecond ahead of it), which unsigned is ~49 days ago */
+        if (b && (Sint32)(now - b) > 5000)
             stuck++;
     }
-    if (oldest && now - oldest > 3000 && !fs_wait && !fs_wait_chosen) {
+    if (oldest && (Sint32)(now - oldest) > 3000 && !fs_wait && !fs_wait_chosen) {
         fs_wait = true;
         uint32_t dropped = 0;
         /* the vertex interpreter's still waiting are not made: draws now
@@ -3091,14 +3072,16 @@ static bool init_here(int width, int height)
         SDL_Log("gfx: no video (%s)", SDL_GetError());
         return false;
     }
+#ifdef __ANDROID__
+    /* a custom driver's guard, until frames are shown: before any device
+     * is made (frame generation's too), so a crash there falls back */
+    mdr_android_gpu_driver_device();
+#endif
 #ifdef MDR_HAVE_LSFG
     /* Frame generation's shaders need two Vulkan features SDL does not ask
      * for by itself; a GPU without them gets the usual device. */
     if (mdr_settings_get()->lsfg_multiplier >= 2 && !getenv("MDR_BENCHMARK"))
         dev = mdr_lsfg_create_device();
-#endif
-#ifdef __ANDROID__
-    mdr_android_gpu_driver_device();    /* a custom driver's guard: until frames are shown */
 #endif
     if (!dev)
         dev = create_device();
@@ -4564,7 +4547,7 @@ static void prof_report(void)
         prof_nacc = 0;
         prof_frames = 0;
         prof_window = now;
-        {   /* the mode (1-4) can change while the game runs: adb shell setprop ... */
+        {   /* the mode (1-6) can change while the game runs: adb shell setprop ... */
             int v = prof_setting(), skip = v >= 2 ? v - 1 : 0;
             if (v >= 1 && skip != prof_skip) {
                 prof_skip = skip;
@@ -5750,7 +5733,6 @@ static void present_to_window(SDL_GPUCommandBuffer *cmd)
             sh = pre_sh;
             pre_swap = NULL;
         }
-        swap_wait_ns += SDL_GetTicksNS() - t0;
         main_wait_ns += SDL_GetTicksNS() - t0;
         if (!ok || !swap)
             return;
@@ -5940,7 +5922,6 @@ static int lsfg_show(uint32_t generated)
         t0 = SDL_GetTicksNS();
         if (!SDL_WaitAndAcquireGPUSwapchainTexture(c, window, &swap, &sw, &sh))
             swap = NULL;
-        swap_wait_ns += SDL_GetTicksNS() - t0;
         main_wait_ns += SDL_GetTicksNS() - t0;
         if (swap)
             mdr_lsfg_record_output(c, f < generated ? (int)f : -1, ls_tex, ls_w, ls_h, swap, sw, sh);
@@ -8253,8 +8234,7 @@ static void draw_frame_main(frame_data *f, frame_data *prev, float t)
             Uint64 t0 = SDL_GetTicksNS();
             if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window, &pre_swap, &pre_sw, &pre_sh))
                 pre_swap = NULL;
-            swap_wait_ns += SDL_GetTicksNS() - t0;
-            main_wait_ns += SDL_GetTicksNS() - t0;
+                main_wait_ns += SDL_GetTicksNS() - t0;
         }
         {
             /* Over the gap between these two frames: stamped on the vblanks
@@ -8724,7 +8704,7 @@ void mdr_gfx_main_loop(void)
             }
             SDL_strlcpy(sec_before, sec, sizeof sec_before);
             main_match_ns = (Uint64)SDL_SetAtomicU32(&pair_us, 0) * 1000;
-            if ((log_n + 1) % 5 == 0) {   /* with the line below: the draws' shaders and the recording's costs */
+            if ((log_n + 1) % 30 == 0) {  /* with the line below, every 30 s: the draws' shaders and the recording's costs */
                 uint32_t own, interpreted, bgp;
                 double bgms;
                 mdr_gfx_take_vsh_counts(&own, &interpreted, &bgp, &bgms);

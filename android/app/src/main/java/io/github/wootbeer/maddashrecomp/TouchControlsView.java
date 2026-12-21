@@ -15,7 +15,7 @@ import android.view.SurfaceView;
 /**
  * The on-screen touch controls, laid over the game's surface. They live in native code
  * (src/android/touch_controls.c, on top of descore's touch module; their settings in Options >
- * Gameplay); this view forwards touches to it and draws the controls it reports, a flat
+ * Touch controls); this view forwards touches to it and draws the controls it reports, a flat
  * translucent gray. From Sin and Punishment Recompiled's Android build, by the same author.
  *
  * While the game reads its controller and no options are open, every touch comes here, finger by

@@ -286,10 +286,6 @@ bool mdr_gfx_capturing(void);
 /* Nanoseconds spent finding, hashing and decoding textures since the last
  * call (the game thread's timing log, d3d_hle.c). */
 uint64_t mdr_gfx_take_texture_ns(void);
-/* Time spent making pipelines mid-game since the last call, and how many. */
-uint64_t mdr_gfx_take_pipeline_ns(uint32_t *made);
-/* Time spent waiting for a swapchain image (the GPU behind) since the last call. */
-uint64_t mdr_gfx_take_swap_wait_ns(void);
 /* Render passes, multisample seeds, snapshots and copies since the last call. */
 void mdr_gfx_take_pass_counts(uint32_t out[4]);
 

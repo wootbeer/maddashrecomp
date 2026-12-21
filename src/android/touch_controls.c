@@ -25,8 +25,8 @@
 #include "gfx/overlay.h"
 
 /* Buttons, in descore's order; a held button sends its own index as its
- * key. Labelled with the Xbox pad's names (Mad Dash's actions for each are
- * not written down here yet). */
+ * key. Labelled with the Xbox pad's names: each sends that button, so its
+ * action is whatever the game gives the pad's. */
 enum {
     BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_LT, BUTTON_RT, BUTTON_BLACK, BUTTON_WHITE, BUTTON_START,
     BUTTON_MENU,                /* a tap button: the options (Java sends F1) */
