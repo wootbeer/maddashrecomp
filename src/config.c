@@ -560,8 +560,8 @@ bool mdr_settings_set(const mdr_config *cfg, const char *name, const char *value
     return true;
 }
 
-/* The settings in the log: at the start, and again when the menu closes
- * with any of them changed (a log's start alone left changes made in
+/* The settings in the log: at the start, and again when the launcher
+ * or the menu closes with any of them changed (a log's start alone left changes made in
  * play out of it). */
 void mdr_settings_log(void)
 {

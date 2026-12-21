@@ -198,6 +198,7 @@ void mdr_launcher_end(void)
     launcher = open_ = false;
     dirty = true;
     mdr_settings_save();
+    mdr_settings_log();     /* the start's line was written before the launcher */
 }
 
 static bool quit_armed;
