@@ -132,7 +132,10 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    by the owner (the jitter risk): submitting the scene before waiting
    for the window (the blend would be predicted, not measured; what 3x
    would need). Not done: texture changes rebind every descriptor set in
-   SDL (two draws in three).
+   SDL (two draws in three). Release prep (a7bdd07): README Android
+   section, review fixes; the APK is built and signed on the owner's PC
+   (android/README "Release build"): CI cannot build it (gen/ comes from
+   the disc).
 
 ## Testing
 
