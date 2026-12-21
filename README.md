@@ -15,7 +15,8 @@ included.** You need your own copy of the game to play this.
 been played through yet: expect bugs. If something looks wrong, try with
 Frame interp. off (F1 > Advanced) and report it (below).
 
-For Windows and Linux / Steam Deck (Linux is untested so far).
+For Windows, Linux / Steam Deck (Linux is untested so far) and Android
+(64-bit ARM handhelds and phones; see [Android](#android)).
 
 ## Features
 
@@ -107,6 +108,32 @@ Lossless.dll line: it is copied into the app; phone GPUs may be too slow
 for it. Experimental. Nothing from Lossless Scaling is in this repository or a
 release.
 
+## Android
+
+- Install `MadDashRecomp-v<version>-android.apk` from the release (allow
+  installs from your browser or file manager when asked). Later releases
+  install over it and keep your settings and saves; an updater such as
+  Obtainium can fetch them from the GitHub releases.
+- Needs Android 11 or newer, a 64-bit ARM device and Vulkan 1.1. Tested on
+  a Retroid Pocket 6 (Adreno 740); other devices, and Mali GPUs in
+  particular, are untested.
+- At the first start, **Game files > Disc image...** picks your `.iso`
+  with the system file picker; its files are copied into the app's private
+  storage, so the image can be deleted afterwards.
+- The system Back button opens and closes the options menu (F1 on PC); its
+  Quit closes the app. Controllers work as on PC. On-screen touch controls
+  show while no controller is connected (Options > Touch controls: when,
+  size, opacity); their buttons are labelled with the Xbox pad's names.
+- **Performance:** a race holds 60 fps at the default settings. For 120
+  with frame interpolation (Advanced > Frame gen.), use a 120 Hz screen
+  and the handheld's highest performance mode (see
+  [Frame Generation](#frame-generation)).
+- **GPU driver** (Advanced): a custom Adreno driver such as Turnip, from
+  the zip it comes in (with its `meta.json`); used from the next start.
+  System goes back to the device's own.
+- After a crash the next start offers to share the log; it can be shared
+  any time by long-pressing the app icon, **Share log**.
+
 ## Steam Deck / Linux
 
 - Extract the `linux-x86_64` download and run `MadDashRecomp`.
@@ -126,7 +153,8 @@ on Windows, `~/.local/share/MadDashRecomp/MadDashRecomp` on Linux and Steam
 Deck); the run before is kept as `maddashrecomp-previous.log`. After a crash
 or a freeze, attach that log (the previous one if you have started the game
 again) to your report in the GitHub Issues section, with what you were
-doing. `xbox_kernel.log` is written next to it; `--data-dir DIR` and
+doing. On Android, share it from the app icon (long-press, **Share
+log**). `xbox_kernel.log` is written next to it; `--data-dir DIR` and
 `--log-dir DIR` put the data and the logs somewhere else for that run.
 
 ## Building
@@ -144,6 +172,8 @@ Known:
   saved. New versions rebuild them once.
 - Switching between 4:3 and widescreen takes effect at the next race.
 - Three- and four-player split-screen has not been tested yet.
+- Android: tested on one device (Retroid Pocket 6, Adreno); Mali GPUs and
+  the touch buttons' actions in every menu and race are not yet tested.
 - USA version only.
 
 Else:

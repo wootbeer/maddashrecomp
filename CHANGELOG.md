@@ -12,9 +12,12 @@
   Recomp (draws no longer wait behind pipelines the driver never finishes),
   and Lossless Scaling frame generation with your own Lossless.dll
   (experimental; the DLL chosen is copied into the app), and its own icon
-  (the paw). Tested on a Retroid Pocket 6: a race at a steady 60 fps, and
-  at 120 with frame interpolation (in the handheld's highest performance
-  mode).
+  (the paw). The system Back button opens the options menu; a crash's log
+  can be shared from the next start or the app icon (long-press, Share
+  log). Tested on a Retroid Pocket 6 (Adreno, stock driver and Turnip): a
+  race at a steady 60 fps, and at 120 with frame interpolation up to 1.5x
+  (105-120 at 2x) in the handheld's highest performance mode. Mali GPUs
+  are not yet tested.
 
 - Sound > Output: Mono (one speaker; both sides mixed as the Xbox's mono
   setting does).
@@ -35,6 +38,8 @@
 - Linux and Steam Deck: the windows show the app's paw icon (Windows and
   Android already did), and the download has `MadDashRecomp.png` for a
   Steam shortcut.
+- The log's settings line includes changes made in the launcher (it showed
+  the settings from before the launcher opened).
 - `xbox_kernel.log` is written next to `maddashrecomp.log` (the data
   folder, or `--log-dir`), not in whatever folder the game was started
   from.
@@ -59,6 +64,12 @@
     default 6 dB of headroom.
 - The guest CPU is shared in 20 ms turns, so a thread loading files can
   no longer hold off the others (from GunValkyrie Recomp).
+
+- Faster drawing, most of all on Android: the game's vertex data is
+  uploaded through one kept buffer instead of a new one each frame,
+  streams the game hands over twice are sent once, and each draw's
+  settings for the GPU vertex programs are read from one buffer instead of
+  being pushed draw by draw.
 
 - Shadow maps are drawn at most 4x the game's size: at higher render
   scales the game's 2048x1024 map took ~300 MB at 6x, enough for some AMD

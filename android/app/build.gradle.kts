@@ -143,7 +143,8 @@ abstract class CheckApkHasNoGameFiles : DefaultTask() {
 
     @TaskAction
     fun check() {
-        val extensions = listOf(".xbe", ".iso", ".xiso", ".sfd", ".aix", ".adx")
+        // Mad Dash's own: Bink movies and the disc's archives, sound banks and DSP image.
+        val extensions = listOf(".xbe", ".iso", ".xiso", ".bik", ".str", ".bgx", ".erg", ".xbx", "dsstdfx.bin")
         val found = mutableListOf<String>()
         apkDir.get().asFileTree.matching { include("**/*.apk") }.forEach { apk ->
             ZipFile(apk).use { zip ->

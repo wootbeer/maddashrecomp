@@ -101,5 +101,19 @@ android/keystore.properties
 android/.gradle/
 android/.kotlin/
 android/app/.cxx/
+android/app/.externalNativeBuild/
+# Android Studio's Build > Generate Signed App Bundle / APK writes here
+android/app/release/
+android/app/debug/
+*.idsig
+*.apks
+*.iml
+*.hprof
+# Signing: the keystore, its passwords, and any other key file
+keystore.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
