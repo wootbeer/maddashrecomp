@@ -498,6 +498,35 @@ static command *new_command(void)
 
 /* Bytes the vertex shaders read, 4-aligned with 8 bytes of slack past the
  * end for their word reads. Returns where they start. */
+/* A vertex stream the frame already has, byte for byte, is drawn from
+ * that copy: on the RP6 the frame's data was 5-12 MB a game frame, copied
+ * twice (into the staging buffer, then to the GPU), and scenery drawn
+ * again from the same buffer brought the same bytes each time. Looked up
+ * by where the game keeps it and its length; used only if the bytes are
+ * the same (an entry left from another frame, or a buffer the game
+ * changed, is not). Game thread. */
+#define SHARE_SLOTS 2048
+static struct { const uint8_t *data; uint32_t n, at; } share[SHARE_SLOTS];
+static Uint64 blob_bytes, blob_shared;     /* for the log (upload_frame's line) */
+
+static uint32_t add_blob(const uint8_t *data, uint32_t n);
+static uint32_t add_stream(const uint8_t *data, uint32_t n)
+{
+    uint32_t h = (uint32_t)(((uintptr_t)data >> 4) * 2654435761u ^ n * 40503u) % SHARE_SLOTS, at;
+
+    blob_bytes += n;
+    if (n >= 64 && share[h].data == data && share[h].n == n && (uint64_t)share[h].at + n <= F->nblob
+        && !memcmp(F->blob + share[h].at, data, n)) {
+        blob_shared += n;
+        return share[h].at;
+    }
+    at = add_blob(data, n);
+    share[h].data = data;
+    share[h].n = n;
+    share[h].at = at;
+    return at;
+}
+
 static uint32_t add_blob(const uint8_t *data, uint32_t n)
 {
     uint32_t at;
@@ -732,7 +761,7 @@ void mdr_gfx_draw_vsh(const mdr_draw *d, const mdr_gpu_vsh *g, uint32_t nv,
      * shader's word reads. */
     for (int k = 0; k < 16; k++)
         if (g->stream_bytes[k] && g->stream_data[k]) {
-            sbase[k] = add_blob(g->stream_data[k], g->stream_bytes[k]);
+            sbase[k] = add_stream(g->stream_data[k], g->stream_bytes[k]);
             if (!c->id_src)
                 c->id_src = (uintptr_t)g->stream_data[k];
         }
@@ -1411,10 +1440,14 @@ void mdr_gfx_take_vsh_counts(uint32_t *own, uint32_t *interpreted, uint32_t *bg_
                     (double)(Sint64)(rec_replay_ns - rec_upload_ns - rec_prepass_ns - rec_prof_ns - rec_decide_ns
                                      - rec_sdl_ns) / 1e6);
             SDL_Log("gfx: the uploads: %u frames, %.1f MB a frame; %.0f ms getting the staging memory, %.0f ms "
-                    "copying into it, %.0f ms the copy pass", rec_up_frames,
+                    "copying into it, %.0f ms the copy pass; vertex streams %.1f MB a frame, %.1f MB of them "
+                    "drawn from a copy already there", rec_up_frames,
                     rec_up_frames ? (double)rec_up_bytes / rec_up_frames / 1e6 : 0.0, rec_up_map_ns / 1e6,
                     rec_up_copy_ns / 1e6,
-                    (double)(Sint64)(rec_upload_ns - rec_up_map_ns - rec_up_copy_ns) / 1e6);
+                    (double)(Sint64)(rec_upload_ns - rec_up_map_ns - rec_up_copy_ns) / 1e6,
+                    rec_up_frames ? (double)blob_bytes / rec_up_frames / 1e6 : 0.0,
+                    rec_up_frames ? (double)blob_shared / rec_up_frames / 1e6 : 0.0);
+            blob_bytes = blob_shared = 0;
             rec_up_map_ns = rec_up_copy_ns = rec_up_bytes = 0;
             rec_up_frames = 0;
             rec_decide_ns = rec_sdl_ns = 0;
@@ -3368,6 +3401,7 @@ static struct {
 static float blend;
 static SDL_GPUBuffer *vout_rec_buf;   /* vout.vert's records (vout_recs_up) */
 static Uint32 vout_rec_size;
+static bool vout_recs_ok;       /* this picture's records went up: its draws may read them */
 static bool interp_tint;    /* MDR_INTERP_TINT=1: unpaired draws magenta when blending */
 
 static void bind_geometry(SDL_GPURenderPass *pass, int gpu, const command *c)
@@ -4165,14 +4199,21 @@ static void vout_prepass(SDL_GPUCommandBuffer *cmd)
         SDL_GPUTransferBuffer *tb;
         SDL_GPUCopyPass *copy;
         uint8_t *map;
-        SDL_zero(tbi);
-        tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-        tbi.size = jb + gb;
-        tb = SDL_CreateGPUTransferBuffer(dev, &tbi);
-        map = tb ? SDL_MapGPUTransferBuffer(dev, tb, false) : NULL;
+        /* kept and cycled, as upload_frame's */
+        static SDL_GPUTransferBuffer *job_tb;
+        static Uint32 job_tb_size;
+        if (!job_tb || job_tb_size < jb + gb) {
+            if (job_tb)
+                SDL_ReleaseGPUTransferBuffer(dev, job_tb);
+            SDL_zero(tbi);
+            tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+            tbi.size = (jb + gb) * 2;
+            job_tb = SDL_CreateGPUTransferBuffer(dev, &tbi);
+            job_tb_size = job_tb ? tbi.size : 0;
+        }
+        tb = job_tb;
+        map = tb ? SDL_MapGPUTransferBuffer(dev, tb, true) : NULL;
         if (!map) {
-            if (tb)
-                SDL_ReleaseGPUTransferBuffer(dev, tb);
             for (uint32_t k = 0; k < njobs; k++)
                 F->cmds[jobs[k].cmd].vout_base = F->cmds[jobs[k].cmd].vout_alt = -1;
             return;
@@ -4191,7 +4232,6 @@ static void vout_prepass(SDL_GPUCommandBuffer *cmd)
             SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         }
         SDL_EndGPUCopyPass(copy);
-        SDL_ReleaseGPUTransferBuffer(dev, tb);
     }
     {
         SDL_GPUStorageBufferReadWriteBinding rw;
@@ -4635,6 +4675,7 @@ static void vout_recs_up(SDL_GPUCommandBuffer *cmd)
     vout_rec *r;
     float t = P ? blend : 1.0f;
 
+    vout_recs_ok = false;
     if (!bytes || !F->gvout)
         return;
     if (!vout_rec_buf || vout_rec_size < bytes) {
@@ -4699,6 +4740,7 @@ static void vout_recs_up(SDL_GPUCommandBuffer *cmd)
         SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         SDL_EndGPUCopyPass(copy);
     }
+    vout_recs_ok = true;
 }
 
 static void replay(SDL_GPUCommandBuffer *cmd)
@@ -4816,7 +4858,7 @@ static void replay(SDL_GPUCommandBuffer *cmd)
             gpu = 1;
         else if (c->fvf >= 0 && !(cpu_vsh && c->has_cpu) && fvf_vs && F->gblob)
             gpu = 2;
-        if (gpu == 1 && c->vout_base >= 0 && F->gvout && vout_rec_buf)
+        if (gpu == 1 && c->vout_base >= 0 && F->gvout && vout_recs_ok)
             gpu = 3;                /* its vertices from the vertex pre-pass */
         if ((c->vsh || c->fvf >= 0) && !gpu && !c->has_cpu) {
             pic_novert++;
