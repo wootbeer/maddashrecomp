@@ -149,7 +149,9 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    whole race at 120, blending never held off (at 1.5x too, log 19). README says so.
    3x (log 20): held off 7 times, even in light scenes, GPU 60-80% busy
    at 615-680 MHz -- the pictures' turn-taking (wait, record, draw) is
-   the limit there; the owner settled on 2x (not yet run). Not done:
+   the limit there; the owner settled on 2x (not yet run). PurpleVK
+   (custom driver, log 21, its first run, 3x): held off 3 times, not 7;
+   submitting 25-50 ms a second (stock 200-500), GPU 56-74% at 615 MHz. Not done:
    submitting the scene before waiting for the window (overlap; the blend
    would be predicted, not measured).
 
