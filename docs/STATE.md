@@ -128,10 +128,11 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    own range); keeping unchanged scenery on the GPU across frames would
    save the rest, not a quick change. Measuring:
    `debug.maddashrecomp.gpu_profile` 1-6, the 5 s "gfx: recording / the
-   uploads" lines, "interp: the second before / this second". Not done:
-   submitting the scene before waiting for the window (the blend would
-   be predicted, not measured); texture changes rebind every descriptor
-   set in SDL (two draws in three).
+   uploads" lines, "interp: the second before / this second". Declined
+   by the owner (the jitter risk): submitting the scene before waiting
+   for the window (the blend would be predicted, not measured; what 3x
+   would need). Not done: texture changes rebind every descriptor set in
+   SDL (two draws in three).
 
 ## Testing
 
