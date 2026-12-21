@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.2.0
 
 ### Added
 
