@@ -13,7 +13,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 ## How it fits together
 
 - `tools/recomp.py`: the USA `default.xbe` (or the ISO) -> `gen/` through
-  xboxrecomp and patches 0001-0051. Data sections `.data` and `BINKDATA` are
+  xboxrecomp and patches 0001-0050. Data sections `.data` and `BINKDATA` are
   excluded from the code sweep. 24 seeds from the first boot
   (`tools/mdr_seeds.json`).
 - `src/xbe.c`, `tools/recomp.py`: title ID 45530001, the one known dump
@@ -55,9 +55,9 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   --log-dir; guest.c sets it before xbox_kernel_init). From Orta's
   review of upstream v0.19.0: 0015 now lets thread priorities reach the
   host thread (Windows only; Mad Dash sets one: the stream worker,
-  time-critical around each read), 0050 TryEnter on Enter/Leave's lock
-  (Mad Dash does not import it), 0051 read-only opens through the
-  host's disk cache (Windows only).
+  time-critical around each read), 0050 read-only opens through the
+  host's disk cache (Windows only). Not taken: Orta's TryEnter fix (not
+  imported here; it removes the table 0047 resets).
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
   masks it keeps current); no rumble (the game calls no XInputSetState).
