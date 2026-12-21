@@ -122,7 +122,11 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    at 1x and 1.5x in the RP6's highest performance mode (at its default
    the GPU clock stays low and the busiest stretches dip to 80-90); 3x
    does not (pictures take turns: wait for the window, record, draw).
-   2x not yet run; untested on Windows since c38541e. Measuring:
+   2x (PurpleVK, log 22): 105-120, blending never held off -- the
+   setting the owner keeps. Windows (9561ca0, RX 5700 XT): 144 fps at
+   6x and 4x. Shared vertex streams save only ~5% (each draw brings its
+   own range); keeping unchanged scenery on the GPU across frames would
+   save the rest, not a quick change. Measuring:
    `debug.maddashrecomp.gpu_profile` 1-6, the 5 s "gfx: recording / the
    uploads" lines, "interp: the second before / this second". Not done:
    submitting the scene before waiting for the window (the blend would
