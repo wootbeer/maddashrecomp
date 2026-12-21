@@ -146,7 +146,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    8 ms a game frame). The dip's seconds (log 17, logged since a26d752):
    GPU 64-69% busy at 550-615 MHz, the main thread half waiting -- the
    clock not raised. In the RP6's highest performance mode (log 18) a
-   whole race at 120, blending never held off. README says so. Not done:
+   whole race at 120, blending never held off (at 1.5x too, log 19). README says so. Not done:
    submitting the scene before waiting for the window (overlap; the blend
    would be predicted, not measured).
 
