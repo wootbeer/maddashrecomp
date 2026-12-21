@@ -13,7 +13,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 ## How it fits together
 
 - `tools/recomp.py`: the USA `default.xbe` (or the ISO) -> `gen/` through
-  xboxrecomp and patches 0001-0049. Data sections `.data` and `BINKDATA` are
+  xboxrecomp and patches 0001-0051. Data sections `.data` and `BINKDATA` are
   excluded from the code sweep. 24 seeds from the first boot
   (`tools/mdr_seeds.json`).
 - `src/xbe.c`, `tools/recomp.py`: title ID 45530001, the one known dump
@@ -52,7 +52,12 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   guest CPU lock, a boot generation added to 0023's lock). 0023 now also
   GunValkyrie's 20 ms turns (a waiting thread gets the CPU). 0049: Orta's
   0046, xbox_kernel_set_log_path (the kernel log in the log folder,
-  --log-dir; guest.c sets it before xbox_kernel_init).
+  --log-dir; guest.c sets it before xbox_kernel_init). From Orta's
+  review of upstream v0.19.0: 0015 now lets thread priorities reach the
+  host thread (Windows only; Mad Dash sets one: the stream worker,
+  time-critical around each read), 0050 TryEnter on Enter/Leave's lock
+  (Mad Dash does not import it), 0051 read-only opens through the
+  host's disk cache (Windows only).
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
   masks it keeps current); no rumble (the game calls no XInputSetState).

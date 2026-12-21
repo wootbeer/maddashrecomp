@@ -24,10 +24,11 @@ address or name instead.
 - **xboxrecomp patches must not overlap.** `recomp.py` and CMake decide a
   patch is applied with `git apply --reverse --check`, one patch at a time.
   To change lines an earlier patch added, edit that patch instead.
-  There are 49 now: 0001-0043 as Orta Recomp's (0023 extended here with
+  There are 51 now: 0001-0043 as Orta Recomp's (0023 extended here with
   the boot generation for 0047, and since GunValkyrie Recomp's 20 ms
-  turns), 0044-0048 found here, 0049 Orta's 0046 (the kernel log's path),
-  renumbered.
+  turns; 0015 as Orta's, with thread priorities), 0044-0048 found here,
+  0049-0051 Orta's 0046-0048 (the kernel log's path; TryEnter on
+  Enter/Leave's lock; read-only opens cached), renumbered.
 - **Third-party projects** (Cxbx-Reloaded and its XbSymbolDatabase, xemu,
   other ports): facts only, no code. Symbol databases and listings are read
   from a local clone at run time, never committed. Our own GPL code from

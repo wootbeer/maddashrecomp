@@ -101,7 +101,9 @@ default.xbe's (the only one recognised).
   6 failed; reads queued +0xC4, collected +0xC8, filled to +0x10). A worker
   thread (0x00180D10, object 0x0033A368) takes requests from a semaphore
   (`CreateSemaphore(0, 0x7FFFFFFF)`) and reads them at time-critical
-  priority; the consumer (0x00180800) spins on the reader's slot 3
+  priority (0x00180D10 raises itself with SetThreadPriority, 0x000ACE17:
+  15 becomes KeSetBasePriorityThread's 16, around ReadFile 0x000AD2EB, then
+  restores it; the game's only priority call); the consumer (0x00180800) spins on the reader's slot 3
   (0x001814F0) until the filled position moves, with no kernel call while
   reads are in flight. Completion is judged from the OVERLAPPED alone
   (0x00180C00: queued mark at +0x10, then Status != STATUS_PENDING).

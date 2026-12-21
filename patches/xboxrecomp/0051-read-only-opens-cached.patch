@@ -1,0 +1,20 @@
+diff --git a/src/kernel/kernel_file.c b/src/kernel/kernel_file.c
+index 3b1160a..a82ce05 100644
+--- a/src/kernel/kernel_file.c
++++ b/src/kernel/kernel_file.c
+@@ -240,7 +240,14 @@ NTSTATUS __stdcall xbox_NtCreateFile(
+             xbox_share_to_win32(ShareAccess), NULL, OPEN_EXISTING,
+             FILE_FLAG_BACKUP_SEMANTICS, NULL);
+     } else {
+-        if (CreateOptions & XBOX_FILE_NO_INTERMEDIATE_BUFFERING)
++        /* Read-only opens go through the host's disk cache even when the
++         * title asks for no buffering: reads are synchronous here, and a
++         * title that holds a lock across a stream read otherwise waits out
++         * every disk stall, read-ahead hiding most of them. Handles that can
++         * write keep no buffering. */
++        if ((CreateOptions & XBOX_FILE_NO_INTERMEDIATE_BUFFERING)
++            && (xbox_access_to_win32(DesiredAccess)
++                & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA)))
+             flags_and_attrs |= FILE_FLAG_NO_BUFFERING;
+         if (FileAttributes & XBOX_FILE_ATTRIBUTE_READONLY)
+             flags_and_attrs |= FILE_ATTRIBUTE_READONLY;

@@ -1,7 +1,8 @@
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
+index 75d79fd..db56ba8 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
-@@ -4037,6 +4037,61 @@
+@@ -4043,6 +4043,68 @@ static void bridge_IoCreateSymbolicLink(void)
  }
  
  /* ── ObReferenceObjectByHandle (ordinal 246) ─────────────── */
@@ -49,21 +50,28 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +    return va;
 +}
 +
-+/* True for an object bridge_thread_object handed out. The priority calls
-+ * take the object, not a handle: they get NULL for these, as they effectively
-+ * did when the object was NULL, so priorities are unchanged by this. */
-+static int bridge_is_thread_object(uint32_t va)
++/* The host thread behind an object bridge_thread_object handed out, for the
++ * priority calls (the XDK's SetThreadPriority references the handle, then
++ * sets the object's priority). NtCurrentThread() (-2) is the calling thread;
++ * an object for no host thread has none, and its priority is left alone. */
++static HANDLE bridge_thread_host(uint32_t va)
 +{
 +    for (int i = 0; i < BRIDGE_ETHREAD_MAX && s_ethreads[i].va; i++)
-+        if (s_ethreads[i].va == va)
-+            return 1;
-+    return 0;
++        if (s_ethreads[i].va == va) {
++            uint32_t handle = s_ethreads[i].handle;
++            if (handle == 0xFFFFFFFEu)
++                return GetCurrentThread();
++            if ((handle & 0xFF000000u) == BRIDGE_HANDLE_TAG)
++                return bridge_resolve_handle(handle);
++            return NULL;
++        }
++    return NULL;
 +}
 +
  static void bridge_ObReferenceObjectByHandle(void)
  {
      /* Xbox: NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, PVOID ObjectType, PVOID* Object)
-@@ -4044,7 +4099,11 @@
+@@ -4050,7 +4112,11 @@ static void bridge_ObReferenceObjectByHandle(void)
      uint32_t handle = STACK_ARG(0);
      uint32_t obj_type = STACK_ARG(1);
      uint32_t object_ptr = STACK_ARG(2);
@@ -76,25 +84,26 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
      g_eax = 0;  /* STATUS_SUCCESS */
  }
  
-@@ -4250,16 +4309,19 @@
+@@ -4256,16 +4322,18 @@ static void bridge_KeDisconnectInterrupt(void)
  /* KeQueryBasePriorityThread (ordinal 124, 1 arg). The implementation has
   * existed in kernel_thread.c all along; only the bridge wrapper was
   * missing, so the thunk fell through to the fallback and returned 0. */
-+static int bridge_is_thread_object(uint32_t va);
++static HANDLE bridge_thread_host(uint32_t va);
 +
  static void bridge_KeQueryBasePriorityThread(void)
  {
-     g_eax = (uint32_t)xbox_KeQueryBasePriorityThread(
+-    g_eax = (uint32_t)xbox_KeQueryBasePriorityThread(
 -        XBOX_TO_NATIVE(STACK_ARG(0)));
-+        bridge_is_thread_object(STACK_ARG(0)) ? NULL : XBOX_TO_NATIVE(STACK_ARG(0)));
++    HANDLE h = bridge_thread_host(STACK_ARG(0));
++    g_eax = h ? (uint32_t)xbox_KeQueryBasePriorityThread(h) : 0;
  }
  
  static void bridge_KeSetBasePriorityThread(void)
  {
-     g_eax = (uint32_t)xbox_KeSetBasePriorityThread(
+-    g_eax = (uint32_t)xbox_KeSetBasePriorityThread(
 -        XBOX_TO_NATIVE(STACK_ARG(0)), (LONG)STACK_ARG(1));
-+        bridge_is_thread_object(STACK_ARG(0)) ? NULL : XBOX_TO_NATIVE(STACK_ARG(0)),
-+        (LONG)STACK_ARG(1));
++    HANDLE h = bridge_thread_host(STACK_ARG(0));
++    g_eax = h ? (uint32_t)xbox_KeSetBasePriorityThread(h, (LONG)STACK_ARG(1)) : 0;
  }
  
  /* ── KeStallExecutionProcessor (ordinal 151, 1 arg) */
