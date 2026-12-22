@@ -1,0 +1,130 @@
+diff --git a/templates/runtime/recomp_types.h b/templates/runtime/recomp_types.h
+index 5bad13d..b449885 100644
+--- a/templates/runtime/recomp_types.h
++++ b/templates/runtime/recomp_types.h
+@@ -588,10 +588,66 @@ static inline RecompXmm XMM_CMP_PRED(RecompXmm a, RecompXmm b, int p) {
+         r.u[i] = recomp_cmp_pred(a.f[i], b.f[i], p) ? 0xFFFFFFFFu : 0u;
+     return r;
+ }
++/* rcpss/rcpps and rsqrtss/rsqrtps as the Xbox's Pentium III computes them:
++ * 12-bit approximations, not 1/x and 1/sqrt(x). Games depend on the
++ * difference (a test that the exact value passes and the approximation
++ * fails, or the other way round). Measured on an Intel CPU over all 2^32
++ * inputs, both match this exactly: the result is the true value at the
++ * middle of the input's interval (the top 11 mantissa bits for rcp; the
++ * top 10 and the exponent's parity for rsqrt), rounded to nearest to a
++ * 12-bit mantissa. Zeros and denormals give a signed infinity, infinities
++ * zero, a NaN is quieted, a tiny reciprocal flushes to a signed zero and a
++ * negative rsqrt gives the default NaN. MXCSR does not change them.
++ * (AMD CPUs round differently, so the host's instructions are not used.) */
++static inline float recomp_f32_bits(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
++static inline uint32_t recomp_f32_u(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
++static inline uint32_t recomp_round12(double v, int *k)   /* v in (0.5, 1] */
++{
++    uint32_t q = (uint32_t)((v * 2.0 - 1.0) * 4096.0 + 0.5);
++    *k = -1;
++    if (q >= 4096) { q = 0; *k = 0; }
++    return q << 11;
++}
++static inline float recomp_rcp_approx(float xf)
++{
++    uint32_t x = recomp_f32_u(xf), s = x & 0x80000000u, m = x & 0x7FFFFFu;
++    int e = (int)((x >> 23) & 0xFF), k, re;
++    uint32_t q;
++    if (e == 255)
++        return recomp_f32_bits(m ? x | 0x400000u : s);
++    if (e == 0)
++        return recomp_f32_bits(s | 0x7F800000u);
++    q = recomp_round12(1.0 / (1.0 + ((double)(m >> 12) + 0.5) / 2048.0), &k);
++    re = 254 + k - e;
++    if (re <= 0)
++        return recomp_f32_bits(s);
++    return recomp_f32_bits(s | ((uint32_t)re << 23) | q);
++}
++static inline float recomp_rsqrt_approx(float xf)
++{
++    uint32_t x = recomp_f32_u(xf), m = x & 0x7FFFFFu;
++    int e = (int)((x >> 23) & 0xFF), E = e - 127, k, half;
++    double mid = 1.0 + ((double)(m >> 13) + 0.5) / 1024.0;
++    uint32_t q;
++    if (e == 255)
++        return recomp_f32_bits(m ? x | 0x400000u : (x >> 31) ? 0xFFC00000u : 0u);
++    if (e == 0)
++        return recomp_f32_bits((x & 0x80000000u) | 0x7F800000u);
++    if (x >> 31)
++        return recomp_f32_bits(0xFFC00000u);
++    if (E & 1) {            /* odd exponent: x = 2 mid 2^(E-1) */
++        mid *= 2.0;
++        half = (E - 1) / 2;
++    } else
++        half = E / 2;
++    q = recomp_round12(1.0 / sqrt(mid), &k);
++    return recomp_f32_bits((uint32_t)(127 + k - half) << 23 | q);
++}
++
+ /* Packed unary ops; the first argument is unused, as for the binary forms. */
+ RECOMP_XMM_LANEWISE(XMM_SQRT,  sqrtf(b.f[i]))
+-RECOMP_XMM_LANEWISE(XMM_RSQRT, 1.0f / sqrtf(b.f[i]))
+-RECOMP_XMM_LANEWISE(XMM_RCP,   1.0f / b.f[i])
++RECOMP_XMM_LANEWISE(XMM_RSQRT, recomp_rsqrt_approx(b.f[i]))
++RECOMP_XMM_LANEWISE(XMM_RCP,   recomp_rcp_approx(b.f[i]))
+ 
+ /** movmskps: the four lane sign bits, packed into the low nibble. */
+ static inline uint32_t XMM_MOVEMASK(RecompXmm a) {
+diff --git a/tools/recomp/lifter.py b/tools/recomp/lifter.py
+index e7de4db..b485ec0 100644
+--- a/tools/recomp/lifter.py
++++ b/tools/recomp/lifter.py
+@@ -3382,12 +3382,14 @@ class Lifter:
+             return [f"/* {m} {insn.op_str} */"]
+ 
+         # ── Reciprocal / rsqrt ──
++        # The Pentium III's 12-bit approximations, not exact 1/x
++        # (recomp_types.h): JSRF's skid sparks hang on the difference.
+         if m == "rsqrtss":
+             if nops >= 2:
+-                return [_sse_write(ops[0], f"1.0f / sqrtf({_sse_read(ops[1])})") + " /* rsqrtss */"]
++                return [_sse_write(ops[0], f"recomp_rsqrt_approx({_sse_read(ops[1])})") + " /* rsqrtss */"]
+         if m == "rcpss":
+             if nops >= 2:
+-                return [_sse_write(ops[0], f"1.0f / {_sse_read(ops[1])}") + " /* rcpss */"]
++                return [_sse_write(ops[0], f"recomp_rcp_approx({_sse_read(ops[1])})") + " /* rcpss */"]
+ 
+         # ── Packed sqrt / reciprocal / rsqrt ──
+         # The SSE model here tracks only the low lane as a single float, so
+diff --git a/tools/recomp/test_lifter_rcp_approx.py b/tools/recomp/test_lifter_rcp_approx.py
+new file mode 100644
+index 0000000..165eaa8
+--- /dev/null
++++ b/tools/recomp/test_lifter_rcp_approx.py
+@@ -0,0 +1,30 @@
++"""rcpss/rsqrtss lift to the Pentium III's 12-bit approximations
++(recomp_types.h), not exact 1/x: Jet Set Radio Future's skid sparks are
++drawn or not by the difference."""
++import unittest
++
++from .disasm import BasicBlock, Instruction, Operand
++from .lifter import Lifter, lift_basic_block
++
++
++def _xmm(n):
++    return Operand(type="reg", reg="xmm%d" % n)
++
++
++def _lift(mnemonic, ops, op_str):
++    insn = Instruction(0, 4, mnemonic, op_str, "")
++    insn.operands = ops
++    return "\n".join(lift_basic_block(
++        Lifter(), BasicBlock(start=0, instructions=[insn]))[0])
++
++
++class RcpApproxTest(unittest.TestCase):
++    def test_rsqrtss_is_the_approximation(self):
++        out = _lift("rsqrtss", [_xmm(0), _xmm(1)], "xmm0, xmm1")
++        self.assertIn("recomp_rsqrt_approx(", out)
++        self.assertNotIn("sqrtf", out)
++
++    def test_rcpss_is_the_approximation(self):
++        out = _lift("rcpss", [_xmm(2), _xmm(3)], "xmm2, xmm3")
++        self.assertIn("recomp_rcp_approx(", out)
++        self.assertNotIn("1.0f /", out)

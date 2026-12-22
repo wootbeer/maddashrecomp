@@ -13,7 +13,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
 ## How it fits together
 
 - `tools/recomp.py`: the USA `default.xbe` (or the ISO) -> `gen/` through
-  xboxrecomp and patches 0001-0050. Data sections `.data` and `BINKDATA` are
+  xboxrecomp and patches 0001-0051. Data sections `.data` and `BINKDATA` are
   excluded from the code sweep. 24 seeds from the first boot
   (`tools/mdr_seeds.json`).
 - `src/xbe.c`, `tools/recomp.py`: title ID 45530001, the one known dump
@@ -57,7 +57,10 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   host thread (Windows only; Mad Dash sets one: the stream worker,
   time-critical around each read), 0050 read-only opens through the
   host's disk cache (Windows only). Not taken: Orta's TryEnter fix (not
-  imported here; it removes the table 0047 resets).
+  imported here; it removes the table 0047 resets). 0051, Concept of
+  Love's: rcpss/rcpps/rsqrtss/rsqrtps as the Pentium III's 12-bit
+  approximations (JSRF's skid sparks); Mad Dash's code has none of them,
+  so regenerating changed only recomp_types.h.
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
   masks it keeps current); no rumble (the game calls no XInputSetState).
