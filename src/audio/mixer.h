@@ -69,6 +69,9 @@ void mdr_mixer_set_paused(bool on);
 /* The output setting changed (Stereo, Headphones, 5.1): reopens the device
  * with two or six channels as needed. */
 void mdr_mixer_apply_output(void);
+/* Hold the mixer between two blocks while several settings change, so they
+ * are heard together (CommitDeferredSettings); then let it go on. */
+void mdr_mixer_hold(bool on);
 
 int  mdr_voice_create(const mdr_voice_desc *desc);  /* returns id > 0, or 0 */
 void mdr_voice_destroy(int id);

@@ -90,9 +90,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    `MDR_DSOUND_TRACE=1`). New sound (Xbox reverb, corrected HRTF,
    crosstalk) checked over a Tiki race in stereo: no clipping, peaks
    -10 to -12 dBFS (highest -5.8), reverb only where the level sets a
-   room, no warnings. Gap check: every voice SetPosition is deferred
-   (apply 1) and applied at once; the first CommitDeferredSettings is
-   logged to see that the game commits. Open: 5.1, the menus' ambience
+   room, no warnings. Deferred 3D settings now wait for the game's
+   commit (facts), not yet heard. Open: 5.1, the menus' ambience
    against the music. 3936's per-bin code puts the front share on a 3D
    voice's bins 6 and 8, not 6-7 (facts); we keep 6-7.
 3. A boot hung once on Windows (frame 2, `interp 1`, 6x): the main thread

@@ -142,6 +142,13 @@ default.xbe's (the only one recognised).
 - The game: one ADPCM buffer per sound (DSBUFFERDESC built at 0x00153B87),
   music streams (DirectSoundCreateStream at 0x001512BC, 3 packets), the DSP
   image `soundBins\dsstdfx.bin`, two I3DL2 listener presets.
+- Deferred 3D settings: every SetPosition, SetI3DL2Source and
+  SetI3DL2Listener passes apply 1 (DS3D_DEFERRED), and 0x00153DA0, once a
+  sound update, calls CommitDeferredSettings then DirectSoundDoWork. In the
+  library the commit (0x00284D94) takes the listener's, then each voice's
+  (0x002878C5); a voice's immediate setting (0x00287B47, 0x00287B6F) and
+  its start (0x00287959) commit what that voice holds; DoWork (0x00285579)
+  commits nothing. dsound_hle.c does the same.
 - A shadow map: a 2048x1024 depth-only target at 0x00408000 (LIN_R5G6B5
   format word, D16 compare: SHADOWFUNC 0x200/0x204/0x207 seen), at least
   on the Windows run at 4x. The renderer draws it at the render scale up

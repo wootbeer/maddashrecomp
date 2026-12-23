@@ -84,6 +84,10 @@ static struct {
     bool  used;
     float pos[3], min_dist, max_dist;
     uint32_t mode;
+    /* Set but not in effect yet (DS3D_DEFERRED): see commit_voice. */
+    bool  pos_held, i3dl2_held;
+    float held_pos[3];
+    int32_t held_direct, held_room;
 } src3d[MAX_3D];
 
 static int trace_on(void)
@@ -269,24 +273,11 @@ void sub_00282F94(void)
     g_esp += 4;
 }
 
-/* DirectSoundDoWork(): the mixer runs on its own thread. */
+/* DirectSoundDoWork(): the mixer runs on its own thread. (It commits no
+ * deferred 3D settings: 0x00285579 only services the voices.) */
 void sub_00283A21(void)
 {
     g_esp += 4;
-}
-
-/* IDirectSound_CommitDeferredSettings(pDS). Mad Dash passes dwApply 1
- * (DS3D_DEFERRED) to every SetPosition, which DirectSound holds until this
- * call; we apply each at once, at most a frame early if the game commits
- * every frame. Logged the first time to see whether it does. */
-void sub_00283872(void)
-{
-    static bool told;
-    if (!told) {
-        told = true;
-        SDL_Log("dsound: CommitDeferredSettings called (deferred 3D settings are applied when set)");
-    }
-    RETURN(4, DS_OK);
 }
 
 /* ── DSP effects image ─────────────────────────────────────────────────
@@ -441,8 +432,15 @@ static bool convert_i3dl2(uint32_t params, uint32_t *conv)
  *  - 0x00286B02: the light HRTF pair for the azimuth (hrtf_filters).
  * The listener's distance factor scales only the near-field rule below.
  * Sound > 3D sound Off keeps the distance and pans instead (equal power;
- * on Headphones a model head, on 5.1 around the four corners). Deferred
- * settings apply at once. */
+ * on Headphones a model head, on 5.1 around the four corners).
+ *
+ * Deferred settings: Mad Dash passes dwApply 1 (DS3D_DEFERRED) to every
+ * SetPosition, SetI3DL2Source and SetI3DL2Listener, then calls
+ * CommitDeferredSettings once each sound update (0x00153DA0), so they all
+ * change together. A held setting takes effect at that commit (0x00284D94:
+ * the listener, then every voice), with the voice's next immediate one
+ * (0x00287B47 and 0x00287B6F commit all it holds, 0x002878C5), or when the
+ * voice starts (0x00287959). */
 
 static float fget(uint32_t va)
 {
@@ -654,11 +652,48 @@ static void apply_3d_all(void)
             apply_3d(id);
 }
 
+/* What a voice holds takes effect. */
+static void commit_voice(int id)
+{
+    if (id <= 0 || id >= MAX_3D || !src3d[id].used)
+        return;
+    if (src3d[id].i3dl2_held) {
+        src3d[id].i3dl2_held = false;
+        mdr_voice_set_i3dl2(id, src3d[id].held_direct, src3d[id].held_room);
+    }
+    if (src3d[id].pos_held) {
+        src3d[id].pos_held = false;
+        memcpy(src3d[id].pos, src3d[id].held_pos, sizeof src3d[id].pos);
+        apply_3d(id);
+    }
+}
+
+/* SetPosition's x, y, z, apply from argument 1 on. */
+static void set_position(int id)
+{
+    for (int k = 0; k < 3; k++)
+        src3d[id].held_pos[k] = fval(ARG(1 + k));
+    src3d[id].pos_held = true;
+    if (!(ARG(4) & 1))
+        commit_voice(id);
+}
+
+/* SetI3DL2Source's pds3db, apply: argument 1 not NULL. */
+static void set_i3dl2_source(int id)
+{
+    src3d[id].held_direct = (int32_t)MEM32(ARG(1));
+    src3d[id].held_room = (int32_t)MEM32(ARG(1) + 8);
+    src3d[id].i3dl2_held = true;
+    if (!(ARG(2) & 1))
+        commit_voice(id);
+}
+
 /* IDirectSound_SetAllParameters(pDS, pds3dl, dwApply). DS3DLISTENER:
  * dwSize, vPosition, vVelocity, vOrientFront, vOrientTop,
  * flDistanceFactor, flRolloffFactor, flDopplerFactor. Mad Dash calls it
  * once (0x00153EB0): at the origin, ahead +x, up -z, still, each factor 1;
- * it places its sounds relative to the camera itself. */
+ * it places its sounds relative to the camera itself. Applied at once
+ * whatever dwApply: no sound plays yet. */
 void sub_00283852(void)
 {
     uint32_t l = ARG(1);
@@ -685,41 +720,73 @@ void sub_00283852(void)
 /* IDirectSound_SetI3DL2Listener(pDS, pds3dl, dwApply). DSI3DL2LISTENER:
  * lRoom, lRoomHF, flRoomRolloffFactor, flDecayTime, flDecayHFRatio,
  * lReflections, flReflectionsDelay, lReverb, flReverbDelay, flDiffusion,
- * flDensity, flHFReference. */
+ * flDensity, flHFReference. The hook is below: this is what it does once
+ * in effect. */
+static void apply_i3dl2_listener(uint32_t p)
+{
+    mdr_i3dl2 env = {
+        .room = (int32_t)MEM32(p), .room_hf = (int32_t)MEM32(p + 4),
+        .room_rolloff = fval(MEM32(p + 8)), .decay_time = fval(MEM32(p + 12)),
+        .decay_hf_ratio = fval(MEM32(p + 16)), .reflections = (int32_t)MEM32(p + 20),
+        .reflections_delay = fval(MEM32(p + 24)), .reverb = (int32_t)MEM32(p + 28),
+        .reverb_delay = fval(MEM32(p + 32)), .diffusion = fval(MEM32(p + 36)),
+        .density = fval(MEM32(p + 40)), .hf_reference = fval(MEM32(p + 44)),
+    };
+    static mdr_i3dl2 last;
+    uint32_t conv[MDR_REVERB_CONV_WORDS];
+    if (memcmp(&env, &last, sizeof env) != 0)   /* rare: once per environment */
+        SDL_Log("dsound: reverb room %d hf %d rolloff %.2f decay %.2f s hf ratio %.2f "
+                "reflections %d delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f",
+                env.room, env.room_hf, env.room_rolloff, env.decay_time, env.decay_hf_ratio,
+                env.reflections, env.reflections_delay, env.reverb, env.reverb_delay,
+                env.diffusion, env.density);
+    last = env;
+    if (convert_i3dl2(p, conv)) {
+        if (trace_on()) {
+            char line[66 * 7 + 1];
+            for (int i = 0; i < MDR_REVERB_CONV_WORDS; i++)
+                snprintf(line + 7 * i, sizeof line - 7 * (size_t)i, " %06x", conv[i]);
+            TRACE("I3DL2 conversion, words 0x46 on:%s", line);
+        }
+        mdr_mixer_set_i3dl2(&env, conv);
+    } else
+        mdr_mixer_set_i3dl2(&env, NULL);
+}
+
+static uint32_t held_env;       /* guest memory for a held DSI3DL2LISTENER: a warm reboot forgets it */
+static bool env_held;
+
+/* IDirectSound_SetI3DL2Listener */
 void sub_0028388A(void)
 {
     uint32_t p = ARG(1);
 
     if (p) {
-        mdr_i3dl2 env = {
-            .room = (int32_t)MEM32(p), .room_hf = (int32_t)MEM32(p + 4),
-            .room_rolloff = fval(MEM32(p + 8)), .decay_time = fval(MEM32(p + 12)),
-            .decay_hf_ratio = fval(MEM32(p + 16)), .reflections = (int32_t)MEM32(p + 20),
-            .reflections_delay = fval(MEM32(p + 24)), .reverb = (int32_t)MEM32(p + 28),
-            .reverb_delay = fval(MEM32(p + 32)), .diffusion = fval(MEM32(p + 36)),
-            .density = fval(MEM32(p + 40)), .hf_reference = fval(MEM32(p + 44)),
-        };
-        static mdr_i3dl2 last;
-        uint32_t conv[MDR_REVERB_CONV_WORDS];
-        if (memcmp(&env, &last, sizeof env) != 0)   /* rare: once per environment */
-            SDL_Log("dsound: reverb room %d hf %d rolloff %.2f decay %.2f s hf ratio %.2f "
-                    "reflections %d delay %.3f reverb %d delay %.3f diffusion %.0f density %.0f",
-                    env.room, env.room_hf, env.room_rolloff, env.decay_time, env.decay_hf_ratio,
-                    env.reflections, env.reflections_delay, env.reverb, env.reverb_delay,
-                    env.diffusion, env.density);
-        last = env;
-        if (convert_i3dl2(p, conv)) {
-            if (trace_on()) {
-                char line[66 * 7 + 1];
-                for (int i = 0; i < MDR_REVERB_CONV_WORDS; i++)
-                    snprintf(line + 7 * i, sizeof line - 7 * (size_t)i, " %06x", conv[i]);
-                TRACE("I3DL2 conversion, words 0x46 on:%s", line);
-            }
-            mdr_mixer_set_i3dl2(&env, conv);
-        } else
-            mdr_mixer_set_i3dl2(&env, NULL);
+        if (!held_env)
+            held_env = guest_alloc(48);
+        env_held = (ARG(2) & 1) && held_env;
+        if (env_held)
+            for (uint32_t i = 0; i < 48; i += 4)
+                MEM32(held_env + i) = MEM32(p + i);
+        else
+            apply_i3dl2_listener(p);
     }
     RETURN(12, DS_OK);
+}
+
+/* IDirectSound_CommitDeferredSettings(pDS): everything held takes effect,
+ * the voices' all between two of the mixer's blocks. */
+void sub_00283872(void)
+{
+    if (env_held) {             /* not under the hold: it runs guest code */
+        env_held = false;
+        apply_i3dl2_listener(held_env);
+    }
+    mdr_mixer_hold(true);
+    for (int id = 1; id < MAX_3D; id++)
+        commit_voice(id);
+    mdr_mixer_hold(false);
+    RETURN(4, DS_OK);
 }
 
 /* ── IDirectSoundBuffer ───────────────────────────────────────────────── */
@@ -805,6 +872,8 @@ void sub_0028400E(void)
     int id = voice_of(ARG(0));
     if (!id)
         RETURN(16, DSERR_INVALIDCALL);
+    if (!mdr_voice_playing(id, NULL))
+        commit_voice(id);
     if (ARG(3) & 2)             /* DSBPLAY_FROMSTART */
         mdr_voice_set_position(id, 0);
     mdr_voice_play(id, (ARG(3) & 1) != 0);
@@ -924,11 +993,9 @@ void sub_002838E2(void)
 {
     int id = src_of(ARG(0));
     if (id) {
-        for (int k = 0; k < 3; k++)
-            src3d[id].pos[k] = fval(ARG(1 + k));
-        TRACE("3D 0x%08x SetPosition %g %g %g apply %u", ARG(0), src3d[id].pos[0], src3d[id].pos[1],
-              src3d[id].pos[2], ARG(4));
-        apply_3d(id);
+        TRACE("3D 0x%08x SetPosition %g %g %g apply %u", ARG(0), fval(ARG(1)), fval(ARG(2)), fval(ARG(3)),
+              ARG(4));
+        set_position(id);
     }
     RETURN(20, DS_OK);
 }
@@ -965,7 +1032,7 @@ void sub_002839BF(void)
 {
     trace_i3dl2_source("buffer SetI3DL2Source", ARG(0), ARG(1));
     if (ARG(1) && src_of(ARG(0)))
-        mdr_voice_set_i3dl2(src_of(ARG(0)), (int32_t)MEM32(ARG(1)), (int32_t)MEM32(ARG(1) + 8));
+        set_i3dl2_source(src_of(ARG(0)));
     RETURN(12, DS_OK);
 }
 
@@ -1189,6 +1256,8 @@ void sub_002836C7(void)
         RETURN(12, DSERR_INVALIDCALL);
     if ((uint32_t)mdr_voice_queued(s->voice) >= s->max_packets)
         RETURN(12, DSERR_INVALIDCALL);
+    if (!mdr_voice_queued(s->voice))
+        commit_voice(s->voice);
     slot = s->next++ % STREAM_PACKETS;
     p = &s->packets[slot];
     p->bytes = MEM32(in + 4);
@@ -1250,11 +1319,9 @@ void sub_002839F3(void)
 {
     int id = stream_voice(ARG(0));
     if (id > 0 && id < MAX_3D && src3d[id].used) {
-        for (int k = 0; k < 3; k++)
-            src3d[id].pos[k] = fval(ARG(1 + k));
-        TRACE("3D stream 0x%08x SetPosition %g %g %g apply %u", ARG(0), src3d[id].pos[0], src3d[id].pos[1],
-              src3d[id].pos[2], ARG(4));
-        apply_3d(id);
+        TRACE("3D stream 0x%08x SetPosition %g %g %g apply %u", ARG(0), fval(ARG(1)), fval(ARG(2)), fval(ARG(3)),
+              ARG(4));
+        set_position(id);
     }
     RETURN(20, DS_OK);
 }
@@ -1265,8 +1332,7 @@ void sub_00283A1C(void)
     trace_i3dl2_source("stream SetI3DL2Source", ARG(0), ARG(1));
     if (ARG(1) && stream_of(ARG(0)) && stream_of(ARG(0))->voice < MAX_3D &&
         src3d[stream_of(ARG(0))->voice].used)
-        mdr_voice_set_i3dl2(stream_of(ARG(0))->voice, (int32_t)MEM32(ARG(1)),
-                            (int32_t)MEM32(ARG(1) + 8));
+        set_i3dl2_source(stream_of(ARG(0))->voice);
     RETURN(12, DS_OK);
 }
 
@@ -1279,6 +1345,8 @@ void mdr_dsound_reboot(void)
     the_dsound = 0;
     fx_desc = 0;
     conv_buf = 0;
+    held_env = 0;
+    env_held = false;
     memset(src3d, 0, sizeof src3d);
     memset(streams, 0, sizeof streams);
     listener.pos[0] = listener.pos[1] = listener.pos[2] = 0.0f;

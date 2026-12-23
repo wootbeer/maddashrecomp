@@ -999,6 +999,14 @@ void mdr_mixer_set_paused(bool on)
     SDL_SetAtomicInt(&paused, on);
 }
 
+void mdr_mixer_hold(bool on)
+{
+    if (on)
+        SDL_LockMutex(lock);    /* SDL's mutexes nest: the setters lock it again */
+    else
+        SDL_UnlockMutex(lock);
+}
+
 static void SDLCALL stream_cb(void *userdata, SDL_AudioStream *s, int additional, int total)
 {
     float buf[BLOCK_FRAMES * 6];
