@@ -7,6 +7,8 @@
 - **CHD disc images.** Besides `.iso` and `.xiso`, the game files can come
   from a compressed `.chd` image (made with MAME's `chdman createdvd`),
   which takes about half the space.
+- **7.1 output** (F1 > Sound > Output): sounds beside you come from the side
+  speakers too.
 - **Night mode** (F1 > Sound): quiet sounds louder and loud ones softer, Low
   or High. Off by default.
 - **Head size** (F1 > Sound): fits the 3D sound filters to a smaller or

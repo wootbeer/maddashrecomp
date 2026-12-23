@@ -62,7 +62,7 @@ typedef struct mdr_settings {
     int  pic_gamma;         /* 50..200: 100 as is, more brightens the midtones */
     int  pic_saturation;    /* 0..200 % */
     int  audio_out;         /* MDR_AUDIO_*: stereo; mono; headphones (with hrtf off, a model head);
-                               or 5.1, 3D sounds around four speakers (mixer.c) */
+                               5.1, 3D sounds around four speakers; or 7.1, six (mixer.c) */
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
                                back), else a pan, the model head or the corners (dsound_hle.c) */
     int  night_mode;        /* 0 off, 1 low, 2 high: loud and quiet sounds nearer each other (mixer.c) */
@@ -73,7 +73,7 @@ typedef struct mdr_settings {
 enum { MDR_ASPECT_4_3, MDR_ASPECT_16_9, MDR_ASPECT_21_9, MDR_ASPECT_COUNT };
 #define MDR_HEAD_SIZES 5
 extern const int mdr_head_sizes[MDR_HEAD_SIZES];
-enum { MDR_AUDIO_STEREO, MDR_AUDIO_MONO, MDR_AUDIO_HEADPHONES, MDR_AUDIO_SURROUND, MDR_AUDIO_COUNT };
+enum { MDR_AUDIO_STEREO, MDR_AUDIO_MONO, MDR_AUDIO_HEADPHONES, MDR_AUDIO_SURROUND, MDR_AUDIO_SURROUND71, MDR_AUDIO_COUNT };
 /* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */
 enum { MDR_TOUCH_AUTO, MDR_TOUCH_ALWAYS, MDR_TOUCH_OFF, MDR_TOUCH_COUNT };
 /* The whole picture with bars; stretched to the window; zoomed to fill it,

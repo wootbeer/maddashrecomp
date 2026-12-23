@@ -432,7 +432,7 @@ static bool convert_i3dl2(uint32_t params, uint32_t *conv)
  *  - 0x00286B02: the light HRTF pair for the azimuth (hrtf_filters).
  * The listener's distance factor scales only the near-field rule below.
  * Sound > 3D sound Off keeps the distance and pans instead (equal power;
- * on Headphones a model head, on 5.1 around the four corners).
+ * on Headphones a model head, on 5.1 and 7.1 around the four corners).
  *
  * Deferred settings: Mad Dash passes dwApply 1 (DS3D_DEFERRED) to every
  * SetPosition, SetI3DL2Source and SetI3DL2Listener, then calls
@@ -657,14 +657,17 @@ static void apply_3d(int id)
             el = -el;
     }
     if (mdr_settings_get()->hrtf && hrtf_scale() > 0.0f) {
-        bool surround = mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND;
+        bool surround = mdr_settings_get()->audio_out >= MDR_AUDIO_SURROUND;
         float h[2][MDR_HRTF_TAPS], delay[2];
         float back = surround ? back_share(az, el, d * listener.distance_factor) : 0.0f;
 
         hrtf_filters(az, hrtf_scale(), surround, h, delay);
         if (mdr_settings_get()->head_size != 100)
             resize_ears(mdr_settings_get()->head_size, h, delay);
-        mdr_voice_set_3d_hrtf(id, g, h, delay, share_gain(1.0f - back), share_gain(back));
+        /* 7.1: what the two pairs share to sound from the side has speakers
+         * of its own as well (the mixer drops it on the other outputs) */
+        mdr_voice_set_3d_hrtf(id, g, h, delay, share_gain(1.0f - back), share_gain(back),
+                              surround ? sqrtf(1.0f - fabsf(2.0f * back - 1.0f)) : 0.0f);
         return;
     }
     /* 3D sound Off: Headphones (a model head) and 5.1 (around four
@@ -673,7 +676,7 @@ static void apply_3d(int id)
         mdr_voice_set_3d_ears(id, g, x, fz);
         return;
     }
-    if (mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND) {
+    if (mdr_settings_get()->audio_out >= MDR_AUDIO_SURROUND) {
         mdr_voice_set_3d_surround(id, g, x, fz);
         return;
     }

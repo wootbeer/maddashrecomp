@@ -4,12 +4,13 @@
  * Output: stereo or mono (the speaker bins folded as the Xbox's encoder
  * DSP folds them), or 5.1, the bins as they are (LFE low-passed as the
  * Xbox's AC-3 encoder does): SDL's 5.1 order (FL, FR, FC, LFE, BL, BR) is
- * the Xbox's bin order.
+ * the Xbox's bin order; 7.1 adds the sides (SL, SR), which only 3D sounds
+ * feed.
  *
  * Debugging switches (environment):
  *   MDR_AUDIO_DUMP=file.wav   record exactly what is mixed (float, the output's channels)
  *   MDR_AUDIO_SOLO=bytes      mix only the buffers of that size (one sound, for measuring)
- *   MDR_AUDIO_STATS=1         log peak level and clipped samples per second
+ *   MDR_AUDIO_STATS=1         log the level, the peak and clipped samples per second
  */
 
 #include "audio/mixer.h"
@@ -30,7 +31,11 @@
 /* Mixing columns: mixbins 0-10, the speaker bins, the 3D bins and the
  * reverb send. */
 #define SEND           MDR_BIN_I3DL2
-#define COLUMNS        (MDR_BIN_I3DL2 + 1)
+/* 7.1's side speakers: columns of ours after the Xbox's bins, which it has
+ * no mixbins for. */
+#define SIDE_LEFT      (MDR_BIN_I3DL2 + 1)
+#define SIDE_RIGHT     (MDR_BIN_I3DL2 + 2)
+#define COLUMNS        (MDR_BIN_I3DL2 + 3)
 
 typedef struct packet {
     uint32_t addr, bytes, tag;
@@ -62,7 +67,7 @@ typedef struct voice {
     /* The Xbox's HRTF (mdr_voice_set_3d_hrtf): each ear's FIR in place of
      * the model head's filter, fed from that ear's delayed samples. */
     bool           hrtf;
-    float          hrtf_front, hrtf_back;            /* 5.1: the front and back pairs' gains */
+    float          hrtf_front, hrtf_back, hrtf_side; /* 5.1: the front and back pairs' gains; 7.1: the side's */
     float          hrtf_h[2][MDR_HRTF_TAPS];
     /* As the chip does, latched at each 32-sample frame and glided across
      * it like the gains: the taps and the delays. */
@@ -211,7 +216,7 @@ static void ramp_gains(voice *v, uint32_t n, float rg[2][COLUMNS])
 }
 static SDL_Mutex *lock;
 static SDL_AudioStream *stream;
-static int out_channels = 2;        /* 2, or 6 for 5.1 */
+static int out_channels = 2;        /* 2, 6 for 5.1 or 8 for 7.1 */
 static bool out_mono;               /* 2 channels, both the mono fold */
 static SDL_Thread *pacer;
 static SDL_AtomicInt pacer_quit;
@@ -378,6 +383,7 @@ static const uint8_t ear_of[COLUMNS] = {
     [MDR_BIN_LOW_FREQUENCY] = 2, [MDR_BIN_BACK_LEFT] = 0, [MDR_BIN_BACK_RIGHT] = 1,
     [MDR_BIN_3D_FRONT_LEFT] = 0, [MDR_BIN_3D_FRONT_RIGHT] = 1,
     [MDR_BIN_3D_BACK_LEFT] = 0, [MDR_BIN_3D_BACK_RIGHT] = 1, [SEND] = 2,
+    [SIDE_LEFT] = 0, [SIDE_RIGHT] = 1,
 };
 
 /* The 3D gain a speaker bin takes: left or right, both for the others. */
@@ -443,6 +449,8 @@ static void update_gains(voice *v)
             float g = db100_to_gain(v->desc.bins[i].volume) * side_gain(v, bin) * v->direct;
             v->gain[ch][bin] = g * v->hrtf_front;
             v->gain[ch][bin == MDR_BIN_FRONT_LEFT ? MDR_BIN_BACK_LEFT : MDR_BIN_BACK_RIGHT] = g * v->hrtf_back;
+            if (out_channels == 8)
+                v->gain[ch][bin == MDR_BIN_FRONT_LEFT ? SIDE_LEFT : SIDE_RIGHT] = g * v->hrtf_side;
         } else if (bin < MDR_BIN_SPEAKERS && v->hrtf && corners &&
                    (bin == MDR_BIN_BACK_LEFT || bin == MDR_BIN_BACK_RIGHT)) {
             /* HRTF: the back corners take the back share, through the
@@ -906,6 +914,10 @@ static void fold(const float *f, int chs, float *l, float *r)
         *l += k * (f[MDR_BIN_FRONT_CENTER] + f[MDR_BIN_BACK_LEFT]);
         *r += k * (f[MDR_BIN_FRONT_CENTER] + f[MDR_BIN_BACK_RIGHT]);
     }
+    if (chs == 8) {
+        *l += k * f[6];
+        *r += k * f[7];
+    }
 }
 
 static void night_block(float *out, int frames, int chs, int strength)
@@ -953,7 +965,7 @@ static void night_mode(float *out, int frames, int chs)
     }
 }
 
-/* frames of chs floats (2 or 6). */
+/* frames of chs floats (2, 6 or 8). */
 static void mix_block(float *out, int frames, int chs)
 {
     static float bins[BLOCK_FRAMES][COLUMNS];
@@ -1003,10 +1015,19 @@ static void mix_block(float *out, int frames, int chs)
             bins[i][MDR_BIN_3D_FRONT_LEFT + c] += room[i * 4 + c];
     chain(bins, frames);
 
-    if (chs == 6) {
+    if (chs >= 6) {
+        /* SDL's 5.1 and 7.1 orders: the first six are the Xbox's bins. The
+         * sides (7.1; not the Xbox's) go beside the DSP chain, at the level
+         * it gives the other 3D bins on their way to the corners: as they
+         * are, none into LFE. */
         for (int i = 0; i < frames; i++) {
-            memcpy(out + i * 6, bins[i], 6 * sizeof(float));
-            out[i * 6 + MDR_BIN_LOW_FREQUENCY] = lfe_lowpass(bins[i][MDR_BIN_LOW_FREQUENCY]);
+            float *o = out + i * chs;
+            memcpy(o, bins[i], 6 * sizeof(float));
+            o[MDR_BIN_LOW_FREQUENCY] = lfe_lowpass(bins[i][MDR_BIN_LOW_FREQUENCY]);
+            if (chs == 8) {
+                o[6] = bins[i][SIDE_LEFT];
+                o[7] = bins[i][SIDE_RIGHT];
+            }
         }
     } else {
         /* Fold the speaker bins as the Xbox does: its encoder DSP (EP)
@@ -1106,7 +1127,7 @@ void mdr_mixer_hold(bool on)
 
 static void SDLCALL stream_cb(void *userdata, SDL_AudioStream *s, int additional, int total)
 {
-    float buf[BLOCK_FRAMES * 6];
+    float buf[BLOCK_FRAMES * 8];
     /* The overlay's master volume, squared so the slider feels even. */
     float g = (float)mdr_settings_get()->master_volume / 100.0f;
     int chs = (int)(intptr_t)userdata, fb = 4 * chs;
@@ -1135,7 +1156,7 @@ static void SDLCALL stream_cb(void *userdata, SDL_AudioStream *s, int additional
  * the real rate, or streaming code waits forever. */
 static int SDLCALL pacer_main(void *unused)
 {
-    float buf[BLOCK_FRAMES * 6];
+    float buf[BLOCK_FRAMES * 8];
     Uint64 start = SDL_GetTicksNS(), mixed = 0;
 
     while (!SDL_GetAtomicInt(&pacer_quit)) {
@@ -1152,8 +1173,15 @@ static int SDLCALL pacer_main(void *unused)
 
 /* ── API ──────────────────────────────────────────────────────────────── */
 
-/* The device with as many channels as the setting wants: 6 for 5.1 (SDL
- * folds them down itself if the device has fewer), else 2. */
+/* As many channels as the setting wants: 6 for 5.1, 8 for 7.1 (SDL folds
+ * them down itself if the device has fewer), else 2. */
+static int channels_wanted(void)
+{
+    int o = mdr_settings_get()->audio_out;
+    return o == MDR_AUDIO_SURROUND71 ? 8 : o == MDR_AUDIO_SURROUND ? 6 : 2;
+}
+
+/* The device with out_channels. */
 static SDL_AudioStream *open_output(void)
 {
     SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, MDR_MIX_RATE };
@@ -1165,14 +1193,14 @@ static SDL_AudioStream *open_output(void)
     if (s) {
         SDL_ResumeAudioStreamDevice(s);
         SDL_Log("audio: %s, 48 kHz %s", SDL_GetCurrentAudioDriver(),
-                out_channels == 6 ? "5.1" : out_mono ? "mono" : "stereo");
+                out_channels == 8 ? "7.1" : out_channels == 6 ? "5.1" : out_mono ? "mono" : "stereo");
     }
     return s;
 }
 
 void mdr_mixer_apply_output(void)
 {
-    int want = mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND ? 6 : 2;
+    int want = channels_wanted();
 
     SDL_LockMutex(lock);
     out_mono = mdr_settings_get()->audio_out == MDR_AUDIO_MONO;
@@ -1217,7 +1245,7 @@ bool mdr_mixer_init(void)
             lagrange[r][k + 3] = (float)(floor(w * 65536.0 + 0.5) / 65536.0);
         }
     stats = st && *st && *st != '0';
-    out_channels = mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND ? 6 : 2;
+    out_channels = channels_wanted();
     out_mono = mdr_settings_get()->audio_out == MDR_AUDIO_MONO;
     if (path && *path) {
         dump = SDL_IOFromFile(path, "wb");
@@ -1400,11 +1428,12 @@ void mdr_voice_set_3d_ears(int id, float gain, float lateral, float front)
 }
 
 static void set_hrtf(voice *v, float gain, float h[2][MDR_HRTF_TAPS], const float delay[2], float front,
-                     float back)
+                     float back, float side)
 {
     v->pan6 = false;
     v->hrtf_front = front;
     v->hrtf_back = back;
+    v->hrtf_side = side;
     if (v->desc.channels != 1) {    /* stereo 3D buffers: no HRTF (the APU's is for mono voices) */
         v->ears = v->hrtf = false;
         v->g3d[0] = v->g3d[1] = gain * 0.70710678f;
@@ -1429,9 +1458,9 @@ static void set_hrtf(voice *v, float gain, float h[2][MDR_HRTF_TAPS], const floa
 }
 
 void mdr_voice_set_3d_hrtf(int id, float gain, float h[2][MDR_HRTF_TAPS], const float delay[2], float front,
-                           float back)
+                           float back, float side)
 {
-    WITH_VOICE(id, set_hrtf(v, gain, h, delay, front, back));
+    WITH_VOICE(id, set_hrtf(v, gain, h, delay, front, back, side));
 }
 
 /* Pairwise constant-power panning around the four corner speakers, by the

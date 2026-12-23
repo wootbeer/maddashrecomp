@@ -66,8 +66,8 @@ bool mdr_mixer_init(void);
 void mdr_mixer_shutdown(void);
 /* Hold every voice (silence, no cursor moves) while the options overlay is open. */
 void mdr_mixer_set_paused(bool on);
-/* The output setting changed (Stereo, Headphones, 5.1): reopens the device
- * with two or six channels as needed. */
+/* The output setting changed (Stereo, Headphones, 5.1, 7.1): reopens the
+ * device with two, six or eight channels as needed. */
 void mdr_mixer_apply_output(void);
 /* Hold the mixer between two blocks while several settings change, so they
  * are heard together (CommitDeferredSettings); then let it go on. */
@@ -111,11 +111,11 @@ void mdr_voice_set_3d_ears(int id, float gain, float lateral, float front);
  * 31-tap FIR at 48 kHz (index 0 the newest sample; 0 left, 1 right) and
  * each ear's delay in samples; front and back, the gains of the front and
  * back speaker pairs on 5.1 (each ear feeds its side of both; 1 and 0 on
- * stereo). Stereo voices are panned to the middle. */
+ * stereo), and side, the side pair's on 7.1. Stereo voices are panned to the middle. */
 #define MDR_HRTF_TAPS 31
 #define MDR_EAR_DELAY_MAX 62       /* the delay line is 64 long and read at two places */
 void mdr_voice_set_3d_hrtf(int id, float gain, float h[2][MDR_HRTF_TAPS], const float delay[2], float front,
-                           float back);
+                           float back, float side);
 /* 5.1: a 3D voice panned between the two nearest of the four corner
  * speakers (front +-30, back +-110 degrees), as the Xbox's 3D mixing did
  * on surround; same arguments as the ears. */
