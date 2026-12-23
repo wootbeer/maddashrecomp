@@ -163,7 +163,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   `x86_64-w64-mingw32-gcc -fsyntax-only` on the changed files (package
   gcc-mingw-w64-x86-64, the include paths from `build/dev/build.ninja`).
   `windows.h` defines `far`, `near` and other words as macros.
-- After a patch changes (0023 this time): `git -C external/xboxrecomp
+- After a patch changes (0047 this time): `git -C external/xboxrecomp
   checkout -- .` and `git -C external/xboxrecomp clean -fd`, then
   configure, so every patch is applied afresh.
 - Windows: build from a Developer PowerShell; `--log run.log`, not

@@ -26,7 +26,8 @@ address or name instead.
   To change lines an earlier patch added, edit that patch instead.
   There are 51 now: 0001-0043 as Orta Recomp's (0023 extended here with
   the boot generation for 0047, and since GunValkyrie Recomp's 20 ms
-  turns; 0015 as Orta's, with thread priorities), 0044-0048 found here,
+  turns; 0015 as Orta's, with thread priorities), 0044-0048 found here
+  (0047 since with Loons Recomp's fix for a leftover thread's lock),
   0049 and 0050 Orta's 0046 and 0048 (the kernel log's path; read-only
   opens cached), renumbered. Orta's 0047 (TryEnter on Enter/Leave's
   lock) is not taken: Mad Dash does not import TryEnter, and it removes

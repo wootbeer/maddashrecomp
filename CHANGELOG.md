@@ -8,6 +8,12 @@
   from a compressed `.chd` image (made with MAME's `chdman createdvd`),
   which takes about half the space.
 
+### Fixed
+
+- A rare hang (0 fps) as a level loads: the game restarts itself for each
+  one, and a thread left over from before could keep a lock the restarted
+  game then waited for.
+
 ## 0.2.0
 
 ### Added

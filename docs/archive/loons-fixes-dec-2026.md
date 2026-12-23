@@ -31,3 +31,17 @@ brings a stub in real code.
 
 See `docs/maddash-facts.md`, "Drawing": the game never turns a stage off,
 and our copy of CONTROL0 misses the write that turns it on.
+
+## The warm-reboot hang (Loons' 0047, taken)
+
+Needed here: 0047 was the same file, and Mad Dash reboots in place at every
+level load. Its XAPI takes one lock at each thread's start and exit
+(0x000ACDC2, lock 0x002FEE58), a kernel call made without the guest CPU
+lock. A thread of the boot that ends could take it after the lock table was
+swept, then park with it; the new boot's first thread waits for good.
+
+Forced in a host test on the real kernel layer (a delay before
+TryEnterCriticalSection in the old boot's thread, the new boot using the
+lock meanwhile): the old 0047 hangs at the first reboot, the new one goes
+through four. Also passed: an old thread giving a lock back across the
+reboot, and the rebooting thread holding one. Not yet run in the game.

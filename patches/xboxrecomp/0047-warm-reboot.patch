@@ -1,4 +1,5 @@
 diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
+index fc75fe0..b66a699 100644
 --- a/src/kernel/kernel.h
 +++ b/src/kernel/kernel.h
 @@ -527,6 +527,16 @@ ULONG_PTR xbox_resolve_ordinal(ULONG ordinal);
@@ -19,6 +20,7 @@ diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
   * Per-title kernel ordinal remap.
   *
 diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
+index fa2b937..4e2c570 100644
 --- a/src/kernel/kernel_bridge.c
 +++ b/src/kernel/kernel_bridge.c
 @@ -2150,6 +2150,40 @@ static void bridge_HalReadSMCTrayState(void)
@@ -111,7 +113,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
  
              /* Wake anyone parked on the timer's shadow event; a timer with no
               * DPC is just a kernel sleep. */
-@@ -10291,3 +10332,99 @@ void xbox_kernel_bridge_init(void)
+@@ -10319,3 +10360,112 @@ void xbox_kernel_bridge_init(void)
              KERNEL_VA_BASE, KERNEL_VA_BASE + (resolved - 1) * 4);
  
  }
@@ -146,6 +148,17 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +void xbox_symlinks_reboot(void);        /* kernel_io.c */
 +void recomp_jmp_reset(void);            /* xbox_memory_layout.c */
 +
++static volatile LONG g_rebooting;          /* the host thread doing one, or 0 */
++
++/* Is the calling thread one of a boot that is over, or ending now? */
++int xbox_thread_boot_over(void)
++{
++    LONG r = g_rebooting;
++
++    return t_boot_gen && r != (LONG)GetCurrentThreadId() &&
++           (r || t_boot_gen != g_xbox_boot_gen);
++}
++
 +int xbox_kernel_reboot_begin(void)
 +{
 +    int i;
@@ -157,6 +170,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +        t_guest_held = 1;
 +    }
 +
++    InterlockedExchange(&g_rebooting, (LONG)GetCurrentThreadId());
 +    g_thread_call_count = 0;            /* the next first thread is the title's main one */
 +    g_spawn_kthread = 0;
 +
@@ -203,6 +217,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +{
 +    InterlockedIncrement(&g_xbox_boot_gen);
 +    t_boot_gen = g_xbox_boot_gen;
++    InterlockedExchange(&g_rebooting, 0);
 +    t_guest_thread = 1;
 +    t_dispatch_depth = 0;
 +    g_kernel_dispatch_slot = -1;
@@ -212,6 +227,7 @@ diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
 +    fprintf(stderr, "  [KERNEL] reboot: boot %ld starts\n", (long)g_xbox_boot_gen);
 +}
 diff --git a/src/kernel/kernel_io.c b/src/kernel/kernel_io.c
+index 7aa0bcf..05f3743 100644
 --- a/src/kernel/kernel_io.c
 +++ b/src/kernel/kernel_io.c
 @@ -433,3 +433,10 @@ NTSTATUS __stdcall xbox_IoDeleteSymbolicLink(PXBOX_ANSI_STRING SymbolicLinkName)
@@ -226,16 +242,77 @@ diff --git a/src/kernel/kernel_io.c b/src/kernel/kernel_io.c
 +    memset(g_symlinks, 0, sizeof g_symlinks);
 +}
 diff --git a/src/kernel/kernel_rtl.c b/src/kernel/kernel_rtl.c
+index adc197b..be5e5ec 100644
 --- a/src/kernel/kernel_rtl.c
 +++ b/src/kernel/kernel_rtl.c
-@@ -714,3 +714,31 @@ int __cdecl xbox_RtlVsprintf(char* buffer, const char* format, va_list argptr)
+@@ -203,6 +203,7 @@ typedef struct {
+     volatile uint32_t      owner_site;
+     volatile unsigned long owner_tid;
+     volatile long          depth;
++    int                    ready;   /* cs initialised; it stays so for good */
+ } XBOX_CS_SLOT;
+ 
+ static XBOX_CS_SLOT g_cs_table[XBOX_CS_TABLE_SIZE];
+@@ -287,7 +288,10 @@ static CRITICAL_SECTION* xbox_cs_shadow(PRTL_CRITICAL_SECTION guest)
+         XBOX_CS_SLOT* slot = &g_cs_table[(home + i) % XBOX_CS_TABLE_SIZE];
+         if (slot->key == key) { found = &slot->cs; break; }
+         if (slot->key == 0) {
+-            InitializeCriticalSection(&slot->cs);
++            if (!slot->ready) {
++                InitializeCriticalSection(&slot->cs);
++                slot->ready = 1;
++            }
+             slot->key = key;             /* published last: a shared reader
+                                           * that sees the key sees a live
+                                           * lock behind it */
+@@ -449,9 +453,28 @@ static void crt_lock_trace(const char *what, PRTL_CRITICAL_SECTION guest)
+ 
+ extern RECOMP_TLS uint32_t g_xbox_kernel_caller;
+ 
++/* A warm reboot can come while a thread of the boot that ends is in here: a
++ * kernel call runs without the guest CPU. It must not keep a lock it takes
++ * after xbox_cs_table_reboot has swept the table -- it parks on its way back
++ * to the guest, and the new boot, whose locks have the same addresses, would
++ * wait for it for good (Loons, one restart in some twenty: the lock around
++ * XAPI's thread notifications, at the new boot's first thread). */
++int xbox_thread_boot_over(void);         /* kernel_bridge.c */
++
++static void park_if_boot_over(CRITICAL_SECTION* taken)
++{
++    if (!xbox_thread_boot_over())
++        return;
++    if (taken)
++        LeaveCriticalSection(taken);
++    for (;;)
++        Sleep(60000);
++}
++
+ static void xbox_cs_note_owner(CRITICAL_SECTION* cs)
+ {
+     XBOX_CS_SLOT* slot = xbox_cs_slot_of(cs);
++    park_if_boot_over(cs);
+     if (!slot)
+         return;
+     slot->owner_site = g_xbox_kernel_caller;
+@@ -462,6 +485,9 @@ static void xbox_cs_note_owner(CRITICAL_SECTION* cs)
+ static void xbox_cs_clear_owner(CRITICAL_SECTION* cs)
+ {
+     XBOX_CS_SLOT* slot = xbox_cs_slot_of(cs);
++    /* The table may have been swept before the look-up: this would be the
++     * new boot's lock, not the one this thread took. */
++    park_if_boot_over(NULL);
+     if (!slot)
+         return;
+     if (--slot->depth <= 0) {
+@@ -714,3 +740,34 @@ int __cdecl xbox_RtlVsprintf(char* buffer, const char* format, va_list argptr)
  {
      return vsprintf(buffer, format, argptr);
  }
 +
 +/* A warm reboot (xbox_kernel_reboot_begin): the old boot's locks are
-+ * forgotten. One no thread holds is free again (and initialised again when
-+ * reused); one a parked thread of that boot still holds keeps its slot under
++ * forgotten. One no thread holds is free again, the host lock kept as it is
++ * (a thread of the old boot may be about to take it: park_if_boot_over); one
++ * the calling thread holds is let go, since it runs the new boot; one a parked thread of that boot still holds keeps its slot under
 + * a key no lock has, so nothing waits on it again. */
 +void xbox_cs_table_reboot(void)
 +{
@@ -247,8 +324,10 @@ diff --git a/src/kernel/kernel_rtl.c b/src/kernel/kernel_rtl.c
 +        if (!slot->key)
 +            continue;
 +        if (TryEnterCriticalSection(&slot->cs)) {
++            if (slot->owner_tid == GetCurrentThreadId())
++                for (; slot->depth > 0; slot->depth--)
++                    LeaveCriticalSection(&slot->cs);
 +            LeaveCriticalSection(&slot->cs);
-+            DeleteCriticalSection(&slot->cs);
 +            slot->key = 0;
 +            slot->owner_site = 0;
 +            slot->owner_tid = 0;
@@ -261,6 +340,7 @@ diff --git a/src/kernel/kernel_rtl.c b/src/kernel/kernel_rtl.c
 +    ReleaseSRWLockExclusive(&g_cs_table_lock);
 +}
 diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
+index 95a52a0..ac248ea 100644
 --- a/src/kernel/xbox_memory_layout.c
 +++ b/src/kernel/xbox_memory_layout.c
 @@ -69,6 +69,9 @@ void xbox_SetMapSize(size_t bytes)
@@ -371,6 +451,7 @@ diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
 +    s_jmp_used = 0;
 +}
 diff --git a/src/kernel/xbox_memory_layout.h b/src/kernel/xbox_memory_layout.h
+index 76c6de0..ba6b33a 100644
 --- a/src/kernel/xbox_memory_layout.h
 +++ b/src/kernel/xbox_memory_layout.h
 @@ -194,6 +194,10 @@ int xbox_Nv2aMirrorFence(uint32_t device_ptr_va,
