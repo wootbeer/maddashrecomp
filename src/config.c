@@ -23,10 +23,12 @@ char mdr_log_file[MDR_PATH_MAX];
 #define MDR_DEPTH_REVERSED_DEFAULT true
 #endif
 
+const int mdr_head_sizes[MDR_HEAD_SIZES] = { 84, 92, 100, 109, 118 };
+
 static mdr_settings settings = { .render_scale2 = 2, .msaa = 1, .aspect = MDR_ASPECT_4_3, .fit = MDR_FIT_BARS,
                                   .master_volume = 100, .gpu_vertex = true, .gpu_fixed = true,
                                   .lsfg_multiplier = 1, .anisotropy = 1, .mouse_aim = true, .mouse_speed = 100,
-                                  .skip_logos = true, .touch_size = 100, .touch_opacity = 30, .hrtf = true, .depth_reversed = MDR_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
+                                  .skip_logos = true, .touch_size = 100, .touch_opacity = 30, .hrtf = true, .head_size = 100, .depth_reversed = MDR_DEPTH_REVERSED_DEFAULT, .pic_contrast = 100,
                                   .pic_gamma = 100, .pic_saturation = 100 };
 
 mdr_settings *mdr_settings_get(void)
@@ -323,7 +325,13 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
                                : strcmp(value, "surround") == 0 ? MDR_AUDIO_SURROUND : MDR_AUDIO_STEREO;
         else if (strcmp(line, "audio_hrtf") == 0)
             settings.hrtf = SDL_atoi(value) != 0;
-        else if (strcmp(line, "audio_night") == 0)
+        else if (strcmp(line, "audio_head_size") == 0) {
+            int want = SDL_atoi(value);
+            settings.head_size = 100;
+            for (int i = 0; i < MDR_HEAD_SIZES; i++)
+                if (mdr_head_sizes[i] == want)
+                    settings.head_size = want;
+        } else if (strcmp(line, "audio_night") == 0)
             settings.night_mode = strcmp(value, "high") == 0 ? 2 : strcmp(value, "low") == 0 ? 1 : 0;
         else
             return false;
@@ -382,7 +390,8 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  "picture_saturation=%d\n"
                  "audio_3d=%s\n"
                  "audio_hrtf=%d\n"
-                 "audio_night=%s\n",
+                 "audio_night=%s\n"
+                 "audio_head_size=%d\n",
                  cfg->game_dir, settings.render_scale2 / 2.0, settings.msaa,
                  settings.aspect == MDR_ASPECT_16_9 ? "16:9" : settings.aspect == MDR_ASPECT_21_9 ? "21:9" : "4:3",
                  settings.fit == MDR_FIT_STRETCH ? "stretch" : settings.fit == MDR_FIT_ZOOM ? "zoom" : "bars",
@@ -406,7 +415,8 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  : settings.audio_out == MDR_AUDIO_MONO ? "mono"
                  : settings.audio_out == MDR_AUDIO_SURROUND ? "surround" : "speakers",
                  settings.hrtf,
-                 settings.night_mode == 2 ? "high" : settings.night_mode == 1 ? "low" : "off");
+                 settings.night_mode == 2 ? "high" : settings.night_mode == 1 ? "low" : "off",
+                 settings.head_size);
     if (n < 0 || (size_t)n >= cap)
         return -1;
     return n + (int)mdr_input_save(text + n, cap - (size_t)n);
@@ -482,7 +492,7 @@ done:
 /* The names the command line also takes. */
 static const struct { const char *alias, *key; } aliases[] = {
     { "scale", "render_scale" }, { "resolution", "render_scale" }, { "output", "audio_3d" },
-    { "audio_out", "audio_3d" }, { "hrtf", "audio_hrtf" }, { "night", "audio_night" },
+    { "audio_out", "audio_3d" }, { "hrtf", "audio_hrtf" }, { "night", "audio_night" }, { "head_size", "audio_head_size" },
     { "night_mode", "audio_night" }, { "volume", "master_volume" },
     { "interp", "frame_interp" }, { "fps", "show_fps" },
 };

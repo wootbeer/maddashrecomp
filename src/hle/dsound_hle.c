@@ -516,6 +516,41 @@ static float hrtf_scale(void)
 
 #define LITE_HRTF_PAIRS 0x0028C118u
 
+/* Sound > Head size (from Concept of Love's toolkit; not the Xbox's): the
+ * filters for a head that much larger. Their peaks and notches move down by
+ * as much, so the response is read at another speed: tap n is the sinc sum
+ * of the taps around n / size, band limited for a smaller head and as loud
+ * at the bottom. */
+static void resize_ears(int percent, float h[2][MDR_HRTF_TAPS], float delay[2])
+{
+    static float weight[MDR_HRTF_TAPS][MDR_HRTF_TAPS];
+    static int made;
+    float size = (float)percent / 100.0f;
+
+    if (made != percent) {
+        float band = size < 1.0f ? size : 1.0f;
+        for (int n = 0; n < MDR_HRTF_TAPS; n++)
+            for (int k = 0; k < MDR_HRTF_TAPS; k++) {
+                float x = 3.14159265f * band * ((float)n / size - (float)k);
+                weight[n][k] = (fabsf(x) < 1e-4f ? 1.0f : sinf(x) / x) * band / size;
+            }
+        made = percent;
+    }
+    for (int ear = 0; ear < 2; ear++) {
+        float from[MDR_HRTF_TAPS];
+        memcpy(from, h[ear], sizeof from);
+        for (int n = 0; n < MDR_HRTF_TAPS; n++) {
+            float sum = 0.0f;
+            for (int k = 0; k < MDR_HRTF_TAPS; k++)
+                sum += from[k] * weight[n][k];
+            h[ear][n] = sum;
+        }
+        delay[ear] = rintf(delay[ear] * size);
+        if (delay[ear] > MDR_EAR_DELAY_MAX)
+            delay[ear] = MDR_EAR_DELAY_MAX;
+    }
+}
+
 /* az: degrees, positive to the right. */
 static void hrtf_filters(float az, float scale, bool surround, float h[2][MDR_HRTF_TAPS], float delay[2])
 {
@@ -627,6 +662,8 @@ static void apply_3d(int id)
         float back = surround ? back_share(az, el, d * listener.distance_factor) : 0.0f;
 
         hrtf_filters(az, hrtf_scale(), surround, h, delay);
+        if (mdr_settings_get()->head_size != 100)
+            resize_ears(mdr_settings_get()->head_size, h, delay);
         mdr_voice_set_3d_hrtf(id, g, h, delay, share_gain(1.0f - back), share_gain(back));
         return;
     }

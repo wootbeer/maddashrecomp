@@ -9,6 +9,8 @@
   which takes about half the space.
 - **Night mode** (F1 > Sound): quiet sounds louder and loud ones softer, Low
   or High. Off by default.
+- **Head size** (F1 > Sound): fits the 3D sound filters to a smaller or
+  larger head. 100% is the Xbox's.
 
 ### Fixed
 

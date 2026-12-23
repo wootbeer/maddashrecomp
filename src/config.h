@@ -66,10 +66,13 @@ typedef struct mdr_settings {
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
                                back), else a pan, the model head or the corners (dsound_hle.c) */
     int  night_mode;        /* 0 off, 1 low, 2 high: loud and quiet sounds nearer each other (mixer.c) */
+    int  head_size;         /* %, one of mdr_head_sizes: the HRTF filters for a larger or smaller head */
 } mdr_settings;
 
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */
 enum { MDR_ASPECT_4_3, MDR_ASPECT_16_9, MDR_ASPECT_21_9, MDR_ASPECT_COUNT };
+#define MDR_HEAD_SIZES 5
+extern const int mdr_head_sizes[MDR_HEAD_SIZES];
 enum { MDR_AUDIO_STEREO, MDR_AUDIO_MONO, MDR_AUDIO_HEADPHONES, MDR_AUDIO_SURROUND, MDR_AUDIO_COUNT };
 /* Android's on-screen controls: hidden while a gamepad is connected, always shown, or never. */
 enum { MDR_TOUCH_AUTO, MDR_TOUCH_ALWAYS, MDR_TOUCH_OFF, MDR_TOUCH_COUNT };

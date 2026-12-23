@@ -96,7 +96,7 @@ static const char help_text[] =
     "  --picture-crt 0|1          --picture-brightness -50..50\n"
     "  --picture-contrast 50..150 --picture-gamma 50..200  --picture-saturation 0..200\n"
     "  --output stereo|mono|headphones|5.1   --audio-hrtf 0|1   --volume 0-100\n"
-    "  --audio-night off|low|high\n"
+    "  --audio-night off|low|high --audio-head-size 84|92|100|109|118\n"
     "  --mouse-aim 0|1            --mouse-speed 10-400\n"
     "  --skip-logos 0|1           --skip-launcher 0|1\n"
     "  --unlock-characters 0|1    --unlock-levels 0|1\n"

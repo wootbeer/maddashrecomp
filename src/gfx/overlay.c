@@ -41,7 +41,7 @@ static bool mdr_gfx_lsfg_active(void) { return false; }
 #endif
 
 enum { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_ASPECT, ITEM_HUD, ITEM_FIT, ITEM_SOFT, ITEM_VSYNC, ITEM_RATE, ITEM_VOLUME,
-       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_3D, ITEM_HRTF, ITEM_NIGHT,
+       ITEM_FPS, ITEM_VSH, ITEM_FVF, ITEM_INTERP, ITEM_LSMODE, ITEM_LSDLL, ITEM_LOGOS, ITEM_LAUNCHER, ITEM_MULTI, ITEM_ASSIGN, ITEM_3D, ITEM_HRTF, ITEM_HEAD, ITEM_NIGHT,
        ITEM_TOUCH, ITEM_TOUCH_SIZE, ITEM_TOUCH_ALPHA, ITEM_CHARS, ITEM_LEVELS, ITEM_ABOUT, ITEM_CONTROLS, ITEM_CLOSE, ITEM_QUIT,
        /* the launcher's own */
        ITEM_START, ITEM_PICK, ITEM_GPU, ITEM_GPUDRV, ITEM_FULLSCREEN, ITEM_EXIT,
@@ -87,7 +87,7 @@ static const int display_launcher[] = { ITEM_SCALE, ITEM_MSAA, ITEM_ANISO, ITEM_
 #endif
 static const int picture_items[] = { ITEM_PIC_LOOK, ITEM_PIC_BRIGHT, ITEM_PIC_CONTRAST, ITEM_PIC_GAMMA, ITEM_PIC_SAT,
                                      ITEM_PIC_RESET, ITEM_BACK };
-static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_NIGHT, ITEM_BACK };
+static const int sound_items[] = { ITEM_VOLUME, ITEM_3D, ITEM_HRTF, ITEM_HEAD, ITEM_NIGHT, ITEM_BACK };
 /* Not offered: vibration (Mad Dash never calls XInputSetState) and a movie
  * framing choice (its Bink movies are not marked for the renderer). Shadow
  * maps (Mad Dash has a 2048x1024 one) follow the render scale up to 4x;
@@ -467,6 +467,13 @@ static void change(int dir)
 #endif
         break;
     case ITEM_HRTF:   s->hrtf = !s->hrtf; break;
+    case ITEM_HEAD: {
+        int at = 0;
+        while (at < MDR_HEAD_SIZES - 1 && mdr_head_sizes[at] != s->head_size)
+            at++;
+        s->head_size = mdr_head_sizes[(at + MDR_HEAD_SIZES + dir) % MDR_HEAD_SIZES];
+        break;
+    }
     case ITEM_NIGHT:  s->night_mode = (s->night_mode + 3 + dir) % 3; break;
     case ITEM_FPS:    s->show_fps = !s->show_fps; break;
     case ITEM_VSH:    s->gpu_vertex = !s->gpu_vertex; break;
@@ -1098,6 +1105,7 @@ static float value_of(int item, char *v, size_t n)
         break;
     }
     case ITEM_HRTF:   snprintf(v, n, "%s", s->hrtf ? "On" : "Off"); break;
+    case ITEM_HEAD:   snprintf(v, n, "%d%%", s->head_size); break;
     case ITEM_NIGHT:  snprintf(v, n, "%s", s->night_mode == 2 ? "High" : s->night_mode == 1 ? "Low" : "Off"); break;
     case ITEM_VSH:    snprintf(v, n, "%s", s->gpu_vertex ? "GPU" : "CPU"); break;
     case ITEM_FVF:    snprintf(v, n, "%s", s->gpu_fixed ? "GPU" : "CPU"); break;
@@ -1172,6 +1180,7 @@ static const char *label_of(int item)
     case ITEM_TOUCH_ALPHA: return "Touch opacity";
     case ITEM_3D:     return "Output";
     case ITEM_HRTF:   return "3D sound";
+    case ITEM_HEAD:   return "Head size";
     case ITEM_NIGHT:  return "Night mode";
     case ITEM_VSH:    return "Vertex programs";
     case ITEM_FVF:    return "Fixed function";
@@ -1243,6 +1252,7 @@ static const char *help_of(int item)
         if (mdr_settings_get()->hrtf)
             return "3D Filter";
         return mdr_settings_get()->audio_out == MDR_AUDIO_SURROUND ? "Panned around the speakers." : "A plain left/right pan.";
+    case ITEM_HEAD:   return "Fits 3D sound to your head. 100% is the Xbox's.";
     case ITEM_NIGHT:  return "Quiet sounds louder, loud ones softer.";
     case ITEM_VSH:    return "GPU is faster.";
     case ITEM_FVF:    return "GPU is faster.";

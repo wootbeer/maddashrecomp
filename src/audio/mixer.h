@@ -113,6 +113,7 @@ void mdr_voice_set_3d_ears(int id, float gain, float lateral, float front);
  * back speaker pairs on 5.1 (each ear feeds its side of both; 1 and 0 on
  * stereo). Stereo voices are panned to the middle. */
 #define MDR_HRTF_TAPS 31
+#define MDR_EAR_DELAY_MAX 62       /* the delay line is 64 long and read at two places */
 void mdr_voice_set_3d_hrtf(int id, float gain, float h[2][MDR_HRTF_TAPS], const float delay[2], float front,
                            float back);
 /* 5.1: a 3D voice panned between the two nearest of the four corner
