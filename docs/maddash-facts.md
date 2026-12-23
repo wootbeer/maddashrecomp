@@ -256,6 +256,15 @@ default.xbe's (the only one recognised).
   through SetTexture.
 - Title and menu: about 80 draws a frame; the logo is a swizzled
   A8R8G8B8 512 x 256 texture (format 0x0891062A).
+- A stage's enable (CONTROL0 bit 30) is never cleared by the game: its
+  display list writes OFFSET, FORMAT, ADDRESS and FILTER only, and its
+  SetTexture calls (four at startup, then around the Bink quads) give a
+  texture or the default one. SetTexture(NULL) would write CONTROL0 = 0;
+  the texture-state flush (0x0023E700) sets bit 30 for a bound stage. That
+  flush comes at startup, before pb_catch_up has a place to read from (and
+  again after each in-place level load), so nv.tex[s][3] can be 0 for a
+  stage that is on: do not test it (Loons Recomp's fix for draws
+  without a texture does; not taken).
 
 ## Characters (skinning)
 

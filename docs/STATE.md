@@ -61,6 +61,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   Love's: rcpss/rcpps/rsqrtss/rsqrtps as the Pentium III's 12-bit
   approximations (JSRF's skid sparks); Mad Dash's code has none of them,
   so regenerating changed only recomp_types.h.
+  Not taken: Loons Recomp's 0051 (lost function starts) and its texture
+  enable test: `docs/archive/loons-fixes-dec-2026.md`.
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
   masks it keeps current); no rumble (the game calls no XInputSetState).
