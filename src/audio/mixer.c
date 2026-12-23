@@ -220,6 +220,7 @@ static SDL_IOStream *dump;
 static Uint64 dump_frames;
 static bool stats;
 static float stat_peak, stat_send, stat_room;  /* peaks: output, reverb in, reverb out */
+static double stat_power;                      /* the mix's, as two speakers, before night mode */
 static Uint64 stat_clipped, stat_frames;
 
 /* ── Helpers ──────────────────────────────────────────────────────────── */
@@ -866,6 +867,92 @@ static void chain(float bins[][COLUMNS], int frames)
     }
 }
 
+/* Night mode (from Concept of Love's toolkit; not the Xbox's): brings loud
+ * and quiet nearer each other on the final speaker mix, without looking
+ * ahead. The level is the power of the mix as two speakers would play it,
+ * smoothed 10 ms rising and 400 ms falling; the gain moves it a part of the
+ * way to NIGHT_MIDDLE, at most 6 dB up (High 12), and leaves what is all but
+ * silent (-50 to -65 dB) as it is. A sudden peak is held under 0.98 within
+ * the block's first 16 samples.
+ *
+ * NIGHT_MIDDLE should be about the level of the game's music, which is then
+ * left as it is. An estimate for now: Mad Dash's races peak at -13 dBFS in
+ * the median second (Windows logs), some 10 dB over their level. The
+ * MDR_AUDIO_STATS line gives the level itself. */
+#define NIGHT_MIDDLE (-23.0f)
+#define NIGHT_BLOCK  96
+
+static float night_power, night_gain_now = 1.0f;
+
+static float night_gain(float level, int strength)
+{
+    float up = (NIGHT_MIDDLE - level) * (strength >= 2 ? 0.7f : 0.45f);
+    float most = strength >= 2 ? 12.0f : 6.0f;
+
+    up = up > most ? most : up;
+    if (up > 0.0f)
+        up *= SDL_clamp((level + 65.0f) / 15.0f, 0.0f, 1.0f);
+    return powf(10.0f, up / 20.0f);
+}
+
+/* A frame of the output as two speakers would play it, as the Xbox folds it. */
+static void fold(const float *f, int chs, float *l, float *r)
+{
+    const float k = 0.70710678f;
+
+    *l = f[0];
+    *r = f[1];
+    if (chs > 2) {
+        *l += k * (f[MDR_BIN_FRONT_CENTER] + f[MDR_BIN_BACK_LEFT]);
+        *r += k * (f[MDR_BIN_FRONT_CENTER] + f[MDR_BIN_BACK_RIGHT]);
+    }
+}
+
+static void night_block(float *out, int frames, int chs, int strength)
+{
+    float power = 0.0f, peak = 0.0f, secs = (float)frames / MDR_MIX_RATE, want, to;
+    int glide;
+
+    for (int i = 0; i < frames; i++) {
+        const float *f = out + i * chs;
+        float l, r;
+        fold(f, chs, &l, &r);
+        power += (l * l + r * r) * 0.5f;
+        peak = SDL_max(peak, SDL_max(fabsf(l), fabsf(r)));
+        for (int c = 0; c < chs; c++)
+            peak = SDL_max(peak, fabsf(f[c]));
+    }
+    power /= (float)frames;
+    night_power += (power - night_power) * (1.0f - expf(-secs / (power > night_power ? 0.010f : 0.400f)));
+    want = strength ? night_gain(10.0f * log10f(night_power + 1e-12f), strength) : 1.0f;
+    to = night_gain_now + (want - night_gain_now) * (1.0f - expf(-secs / (want < night_gain_now ? 0.005f : 0.150f)));
+    if (!strength && fabsf(to - 1.0f) < 0.001f)
+        to = 1.0f;                  /* switched off: back at the mix as it is */
+    if (strength && peak * to > 0.98f)
+        to = 0.98f / peak;
+    glide = to < night_gain_now ? SDL_min(frames, 16) : frames;
+    for (int i = 0; i < frames; i++) {
+        float g = i < glide ? night_gain_now + (to - night_gain_now) * (float)(i + 1) / (float)glide : to;
+        for (int c = 0; c < chs; c++)
+            out[i * chs + c] *= g;
+    }
+    night_gain_now = to;
+}
+
+static void night_mode(float *out, int frames, int chs)
+{
+    int strength = mdr_settings_get()->night_mode;
+
+    if (!strength && night_gain_now == 1.0f) {
+        night_power = 0.0f;
+        return;
+    }
+    for (int n; frames > 0; frames -= n, out += n * chs) {
+        n = SDL_min(frames, NIGHT_BLOCK);
+        night_block(out, n, chs, strength);
+    }
+}
+
 /* frames of chs floats (2 or 6). */
 static void mix_block(float *out, int frames, int chs)
 {
@@ -940,6 +1027,14 @@ static void mix_block(float *out, int frames, int chs)
     }
     SDL_UnlockMutex(lock);
 
+    if (stats)
+        for (int i = 0; i < frames; i++) {
+            float l, r;
+            fold(out + i * chs, chs, &l, &r);
+            stat_power += (l * l + r * r) * 0.5f;
+        }
+    night_mode(out, frames, chs);
+
     for (int i = 0; i < frames * chs; i++) {
         float x = out[i];
 
@@ -969,8 +1064,9 @@ static void mix_block(float *out, int frames, int chs)
                     looping += voices[i].looping;
                 }
             SDL_UnlockMutex(lock);
-            SDL_Log("audio: peak %.2f dBFS, %llu clipped frames in the last second, %d voices playing (%d looping); "
+            SDL_Log("audio: level %.1f dB, peak %.2f dBFS, %llu clipped frames in the last second, %d voices playing (%d looping); "
                     "reverb in %.1f dB, out %.1f dB",
+                    10.0 * log10(stat_power / (double)stat_frames + 1e-12),
                     stat_peak > 0 ? 20.0 * log10(stat_peak) : -120.0,
                     (unsigned long long)stat_clipped, playing, looping,
                     stat_send > 0 ? 20.0 * log10(stat_send) : -120.0,
@@ -986,6 +1082,7 @@ static void mix_block(float *out, int frames, int chs)
             stat_frames = 0;
             stat_peak = stat_send = stat_room = 0;
             stat_clipped = 0;
+            stat_power = 0;
         }
     }
 }

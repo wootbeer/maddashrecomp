@@ -323,6 +323,8 @@ static bool load_setting(mdr_config *cfg, const char *line, const char *value)
                                : strcmp(value, "surround") == 0 ? MDR_AUDIO_SURROUND : MDR_AUDIO_STEREO;
         else if (strcmp(line, "audio_hrtf") == 0)
             settings.hrtf = SDL_atoi(value) != 0;
+        else if (strcmp(line, "audio_night") == 0)
+            settings.night_mode = strcmp(value, "high") == 0 ? 2 : strcmp(value, "low") == 0 ? 1 : 0;
         else
             return false;
     }
@@ -379,7 +381,8 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  "picture_gamma=%d\n"
                  "picture_saturation=%d\n"
                  "audio_3d=%s\n"
-                 "audio_hrtf=%d\n",
+                 "audio_hrtf=%d\n"
+                 "audio_night=%s\n",
                  cfg->game_dir, settings.render_scale2 / 2.0, settings.msaa,
                  settings.aspect == MDR_ASPECT_16_9 ? "16:9" : settings.aspect == MDR_ASPECT_21_9 ? "21:9" : "4:3",
                  settings.fit == MDR_FIT_STRETCH ? "stretch" : settings.fit == MDR_FIT_ZOOM ? "zoom" : "bars",
@@ -402,7 +405,8 @@ static int config_text(const mdr_config *cfg, char *text, size_t cap)
                  settings.pic_saturation, settings.audio_out == MDR_AUDIO_HEADPHONES ? "headphones"
                  : settings.audio_out == MDR_AUDIO_MONO ? "mono"
                  : settings.audio_out == MDR_AUDIO_SURROUND ? "surround" : "speakers",
-                 settings.hrtf);
+                 settings.hrtf,
+                 settings.night_mode == 2 ? "high" : settings.night_mode == 1 ? "low" : "off");
     if (n < 0 || (size_t)n >= cap)
         return -1;
     return n + (int)mdr_input_save(text + n, cap - (size_t)n);
@@ -478,7 +482,8 @@ done:
 /* The names the command line also takes. */
 static const struct { const char *alias, *key; } aliases[] = {
     { "scale", "render_scale" }, { "resolution", "render_scale" }, { "output", "audio_3d" },
-    { "audio_out", "audio_3d" }, { "hrtf", "audio_hrtf" }, { "volume", "master_volume" },
+    { "audio_out", "audio_3d" }, { "hrtf", "audio_hrtf" }, { "night", "audio_night" },
+    { "night_mode", "audio_night" }, { "volume", "master_volume" },
     { "interp", "frame_interp" }, { "fps", "show_fps" },
 };
 

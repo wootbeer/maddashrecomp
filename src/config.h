@@ -65,6 +65,7 @@ typedef struct mdr_settings {
                                or 5.1, 3D sounds around four speakers (mixer.c) */
     bool hrtf;              /* 3D sounds through the Xbox's HRTF filters (on 5.1 shared front and
                                back), else a pan, the model head or the corners (dsound_hle.c) */
+    int  night_mode;        /* 0 off, 1 low, 2 high: loud and quiet sounds nearer each other (mixer.c) */
 } mdr_settings;
 
 /* 21:9 is the game's widescreen mode made wider (2.37:1, 64:27). */

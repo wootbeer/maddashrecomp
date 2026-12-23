@@ -33,8 +33,8 @@ For Windows, Linux / Steam Deck (Linux is untested so far) and Android
 - **Color correction:** brightness, contrast, gamma and saturation, a CRT
   look, optional TV softening, and bloom.
 - **Sound:** 3D positional audio through the Xbox's HRTF filters, on
-  stereo speakers, headphones or 5.1 surround, the game's room reverb and a
-  master volume.
+  stereo speakers, headphones or 5.1 surround, the game's room reverb, a
+  night mode and a master volume.
 - **Controls:** controllers, keyboard and mouse, every button rebindable
   for each player. The menus work with the mouse too.
 - **Local multiplayer:** up to 4 players on their own controllers (or one
