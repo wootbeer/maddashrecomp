@@ -19,6 +19,8 @@
 - A rare hang (0 fps) as a level loads: the game restarts itself for each
   one, and a thread left over from before could keep a lock the restarted
   game then waited for.
+- Importing a damaged or wrong disc image no longer deletes the game files
+  already there: the new copy is checked before it replaces them.
 
 ## 0.2.0
 
