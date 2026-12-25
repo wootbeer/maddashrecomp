@@ -599,15 +599,16 @@ bool mdr_settings_set(const mdr_config *cfg, const char *name, const char *value
  * play out of it). */
 void mdr_settings_log(void)
 {
+    static const char *const outs[MDR_AUDIO_COUNT] = { "stereo", "mono", "headphones", "5.1", "7.1" };
     static char last[512];
     char line[512];
     const mdr_settings *s = mdr_settings_get();
     snprintf(line, sizeof line, "%gx, msaa %d, fxaa %d, anisotropy %d, bloom %d, frame interp %d, vertex programs on %s, "
-             "fixed function on %s, aspect %s%s, frame rate %d", s->render_scale2 / 2.0, s->msaa, s->fxaa,
+             "fixed function on %s, aspect %s%s, frame rate %d, sound %s, 3D %s, head %d%%, night mode %d", s->render_scale2 / 2.0, s->msaa, s->fxaa,
              s->anisotropy, s->bloom, s->frame_interp, s->gpu_vertex ? "GPU" : "CPU", s->gpu_fixed ? "GPU" : "CPU",
              s->aspect == MDR_ASPECT_16_9 ? "16:9" : s->aspect == MDR_ASPECT_21_9 ? "21:9" : "4:3",
              s->aspect != MDR_ASPECT_4_3 ? (s->hud_edges ? " (HUD edges)" : " (HUD centered)") : "",
-             s->fps30 ? 30 : 60);
+             s->fps30 ? 30 : 60, outs[s->audio_out], s->hrtf ? "on" : "off", s->head_size, s->night_mode);
     if (strcmp(line, last)) {
         SDL_Log("settings%s: %s", last[0] ? " changed" : "", line);
         SDL_strlcpy(last, line, sizeof last);
