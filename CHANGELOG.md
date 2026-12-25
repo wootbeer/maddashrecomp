@@ -31,6 +31,8 @@
   program is found and used without asking.
 - Local multiplayer: a controller that disconnects no longer moves the other
   players' controllers, and two controllers of the same model are not mixed up.
+- Leaving Assign players before anyone pressed a button keeps the players as
+  they were, instead of leaving nobody in control.
 
 ## 0.2.0
 

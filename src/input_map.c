@@ -140,6 +140,9 @@ void mdr_input_reset(void)
 static SDL_SpinLock players_lock;
 static mdr_player_dev players[MDR_PLAYERS];
 static bool assigned;
+/* As they were before Assign players was started. */
+static mdr_player_dev players_before[MDR_PLAYERS];
+static bool assigned_before;
 static int assigning = -1;
 static mdr_binding held_bindings[MDR_PLAYERS][MDR_IN_COUNT];
 static mdr_player_dev held_players[MDR_PLAYERS];
@@ -193,9 +196,25 @@ void mdr_players_auto(void)
     assigning = -1;
 }
 
+/* Assigning ends; with nobody assigned yet, as it was before (nobody could
+ * play otherwise, not even the keyboard). */
+static void assign_end(void)
+{
+    if (assigning == 0) {
+        SDL_LockSpinlock(&players_lock);
+        SDL_memcpy(players, players_before, sizeof players);
+        assigned = assigned_before;
+        SDL_UnlockSpinlock(&players_lock);
+    }
+    assigning = -1;
+}
+
 void mdr_players_assign_start(void)
 {
+    assign_end();
     SDL_LockSpinlock(&players_lock);
+    SDL_memcpy(players_before, players, sizeof players);
+    assigned_before = assigned;
     SDL_zeroa(players);
     assigned = true;
     SDL_UnlockSpinlock(&players_lock);
@@ -225,7 +244,7 @@ bool mdr_players_assign_event(const SDL_Event *ev)
     SDL_zero(d);
     if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
         if (ev->key.key == SDLK_ESCAPE || ev->key.key == SDLK_F1) {
-            assigning = -1;
+            assign_end();
             return true;
         }
         d.kind = MDR_DEV_KEYBOARD;
@@ -350,9 +369,14 @@ size_t mdr_input_save(char *out, size_t cap)
             n += (size_t)w;
         }
     }
-    for (int p = 0; assigned && p < MDR_PLAYERS && n < cap; p++) {
+    /* The window closed while assigning still waits for the first player:
+     * the players from before it. */
+    bool before = assigning == 0;
+    for (int p = 0; (before ? assigned_before : assigned) && p < MDR_PLAYERS && n < cap; p++) {
         mdr_player_dev d;
         mdr_player_device(p, &d);
+        if (before)
+            d = players_before[p];
         if (d.kind == MDR_DEV_KEYBOARD)
             w = snprintf(out + n, cap - n, "player%d=keyboard\n", p + 1);
         else if (d.kind == MDR_DEV_PAD)
