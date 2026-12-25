@@ -66,6 +66,8 @@ typedef struct mdr_player_dev {
 
 bool mdr_players_assigned(void);
 void mdr_player_device(int player, mdr_player_dev *out);
+/* The controller that is theirs this run, in place of was (as read). */
+void mdr_player_found(int player, SDL_JoystickID was, SDL_JoystickID id);
 void mdr_players_auto(void);                    /* back to the automatic order */
 /* Assigning (main thread): start, then each event; the next player to
  * assign, or -1 once done (all four, Escape or F1, or an assigned device

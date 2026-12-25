@@ -122,14 +122,15 @@ static void input_init(void)
 /* Which controllers and whether the keyboard play each port:
  *   Local multiplayer off: the keyboard and every controller, player 1.
  *   On, players not assigned: the keyboard and the first controller
- *     player 1, the next ones players 2-4.
+ *     player 1, the next ones players 2-4. One that goes leaves its player
+ *     without: the others keep theirs, and the next to come takes its place
+ *     (refresh_pads puts it there).
  *   On and assigned (the menu's Assign players): each player's device; a
- *     controller from an earlier run is found by its kind (GUID), the
- *     first one free of that kind. */
+ *     controller from an earlier run, or plugged in again, is found by its
+ *     kind (GUID), the first one no other player has. */
 static void route_ports(void)
 {
     bool used[MAX_PADS] = { false };
-    int n = 0;
 
     SDL_zeroa(port_npads);
     kb_port = 0;
@@ -140,37 +141,40 @@ static void route_ports(void)
         return;
     }
     if (!mdr_players_assigned()) {
-        for (int i = 0; i < MAX_PADS; i++)
-            if (pads[i] && n < PORTS) {
-                port_pads[n][0] = pads[i];
-                port_npads[n++] = 1;
+        for (int i = 0; i < PORTS; i++)
+            if (pads[i]) {
+                port_pads[i][0] = pads[i];
+                port_npads[i] = 1;
             }
         return;
     }
     kb_port = -1;
-    for (int p = 0; p < PORTS; p++) {
-        mdr_player_dev d;
-        mdr_player_device(p, &d);
-        if (d.kind == MDR_DEV_KEYBOARD && kb_port < 0)
-            kb_port = p;
-        if (d.kind != MDR_DEV_PAD)
-            continue;
-        /* this run's controller first, then one of the same kind */
-        for (int pass = 0; pass < 2 && !port_npads[p]; pass++)
+    /* every player's controller of this run first, then ones of the same kind */
+    for (int pass = 0; pass < 2; pass++)
+        for (int p = 0; p < PORTS; p++) {
+            mdr_player_dev d;
+            mdr_player_device(p, &d);
+            if (d.kind == MDR_DEV_KEYBOARD && kb_port < 0)
+                kb_port = p;
+            if (d.kind != MDR_DEV_PAD)
+                continue;
             for (int i = 0; i < MAX_PADS && !port_npads[p]; i++) {
+                SDL_JoystickID id = pads[i] ? SDL_GetGamepadID(pads[i]) : 0;
                 char guid[33];
-                if (!pads[i] || used[i])
+                if (!id || used[i])
                     continue;
-                if (pass == 0 && (!d.id || SDL_GetGamepadID(pads[i]) != d.id))
+                if (pass == 0 && id != d.id)
                     continue;
-                SDL_GUIDToString(SDL_GetGamepadGUIDForID(SDL_GetGamepadID(pads[i])), guid, sizeof guid);
+                SDL_GUIDToString(SDL_GetGamepadGUIDForID(id), guid, sizeof guid);
                 if (pass == 1 && strcmp(guid, d.guid) != 0)
                     continue;
+                if (pass == 1)
+                    mdr_player_found(p, d.id, id);
                 used[i] = true;
                 port_pads[p][0] = pads[i];
                 port_npads[p] = 1;
             }
-    }
+        }
 }
 
 /* Open gamepads that appeared, forget ones that went away, and give each

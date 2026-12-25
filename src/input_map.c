@@ -176,6 +176,14 @@ void mdr_player_device(int player, mdr_player_dev *out)
     SDL_UnlockSpinlock(&players_lock);
 }
 
+void mdr_player_found(int player, SDL_JoystickID was, SDL_JoystickID id)
+{
+    SDL_LockSpinlock(&players_lock);
+    if (players[player].kind == MDR_DEV_PAD && players[player].id == was)
+        players[player].id = id;    /* not if assigned anew meanwhile (the menu's thread) */
+    SDL_UnlockSpinlock(&players_lock);
+}
+
 void mdr_players_auto(void)
 {
     SDL_LockSpinlock(&players_lock);

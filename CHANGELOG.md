@@ -29,6 +29,8 @@
   a second controller is idle.
 - On a first start, a `game` folder or a single disc image next to the
   program is found and used without asking.
+- Local multiplayer: a controller that disconnects no longer moves the other
+  players' controllers, and two controllers of the same model are not mixed up.
 
 ## 0.2.0
 
