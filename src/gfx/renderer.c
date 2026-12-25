@@ -5610,6 +5610,7 @@ bool mdr_gfx_pump_events(void)
     if (window_thread && SDL_GetCurrentThreadID() != window_thread)
         return true;
     mdr_input_script_keys();
+    mdr_mixer_poll();
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_QUIT)
             keep_going = false;

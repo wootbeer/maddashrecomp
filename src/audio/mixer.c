@@ -220,6 +220,8 @@ static int out_channels = 2;        /* 2, 6 for 5.1 or 8 for 7.1 */
 static bool out_mono;               /* 2 channels, both the mono fold */
 static SDL_Thread *pacer;
 static SDL_AtomicInt pacer_quit;
+static SDL_Mutex *out_lock;         /* one change of output at a time; stream and pacer */
+static SDL_AtomicInt out_started;   /* the output is up: opened, or the pacer in its place */
 
 static SDL_IOStream *dump;
 static Uint64 dump_frames;
@@ -1198,6 +1200,57 @@ static SDL_AudioStream *open_output(void)
     return s;
 }
 
+/* The device, or mixing in silence without one; out_lock held, neither
+ * running. */
+static void start_output(void)
+{
+    if (SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO))
+        stream = open_output();
+    if (!stream) {
+        SDL_Log("audio: no output device (%s); mixing silently in real time", SDL_GetError());
+        SDL_SetAtomicInt(&pacer_quit, 0);
+        pacer = SDL_CreateThread(pacer_main, "mdr_audio", NULL);
+    }
+}
+
+static void stop_output(void)
+{
+    if (stream) {
+        SDL_DestroyAudioStream(stream);
+        stream = NULL;
+    }
+    if (pacer) {
+        SDL_SetAtomicInt(&pacer_quit, 1);
+        SDL_WaitThread(pacer, NULL);
+        pacer = NULL;
+    }
+}
+
+/* Started without a device (the headphones off, say): look for one every
+ * 2 s, less often while opening it fails. SDL moves a stream it has open to
+ * a new default device by itself. */
+void mdr_mixer_poll(void)
+{
+    static Uint64 next, wait = 2000;
+    int n = 0;
+
+    if (!SDL_GetAtomicInt(&out_started) || SDL_GetTicks() < next)
+        return;
+    SDL_LockMutex(out_lock);
+    if (pacer) {
+        bool up = SDL_WasInit(SDL_INIT_AUDIO) || SDL_InitSubSystem(SDL_INIT_AUDIO);
+        if (up)
+            SDL_free(SDL_GetAudioPlaybackDevices(&n));
+        if (n > 0) {
+            stop_output();
+            start_output();
+        }
+        wait = pacer && (!up || n > 0) ? SDL_min(wait * 2, 60000) : 2000;
+    }
+    SDL_UnlockMutex(out_lock);
+    next = SDL_GetTicks() + wait;
+}
+
 void mdr_mixer_apply_output(void)
 {
     int want = channels_wanted();
@@ -1216,12 +1269,14 @@ void mdr_mixer_apply_output(void)
         if (voices[i].used)
             update_gains(&voices[i]);
     SDL_UnlockMutex(lock);
-    if (!stream)
+    if (!SDL_GetAtomicInt(&out_started))
         return;
-    SDL_DestroyAudioStream(stream);
-    stream = open_output();
-    if (!stream)
-        SDL_Log("audio: no output after the change (%s)", SDL_GetError());
+    SDL_LockMutex(out_lock);
+    if (stream) {
+        stop_output();
+        start_output();
+    }
+    SDL_UnlockMutex(out_lock);
 }
 
 bool mdr_mixer_init(void)
@@ -1232,6 +1287,7 @@ bool mdr_mixer_init(void)
     if (lock)
         return true;
     lock = SDL_CreateMutex();
+    out_lock = SDL_CreateMutex();
     for (int k = 0; k <= 48; k++)
         att_nodes[k] = (uint32_t)floor(4095.0 * pow(10.0, -k / 20.0) + 0.5);
     for (int k = 49; k < 64; k++)
@@ -1253,26 +1309,19 @@ bool mdr_mixer_init(void)
             write_dump_header();
     }
 
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO))
-        stream = open_output();
-    if (!stream) {
-        SDL_Log("audio: no output device (%s); mixing silently in real time", SDL_GetError());
-        pacer = SDL_CreateThread(pacer_main, "mdr_audio", NULL);
-    }
+    SDL_LockMutex(out_lock);
+    start_output();
+    SDL_SetAtomicInt(&out_started, 1);
+    SDL_UnlockMutex(out_lock);
     return true;
 }
 
 void mdr_mixer_shutdown(void)
 {
-    if (stream) {
-        SDL_DestroyAudioStream(stream);
-        stream = NULL;
-    }
-    if (pacer) {
-        SDL_SetAtomicInt(&pacer_quit, 1);
-        SDL_WaitThread(pacer, NULL);
-        pacer = NULL;
-    }
+    SDL_SetAtomicInt(&out_started, 0);
+    SDL_LockMutex(out_lock);
+    stop_output();
+    SDL_UnlockMutex(out_lock);
     if (dump) {
         write_dump_header();
         SDL_CloseIO(dump);

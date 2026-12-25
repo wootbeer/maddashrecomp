@@ -33,6 +33,8 @@
   players' controllers, and two controllers of the same model are not mixed up.
 - Leaving Assign players before anyone pressed a button keeps the players as
   they were, instead of leaving nobody in control.
+- Sound starts once an output device is there, if the game was started
+  without one.
 
 ## 0.2.0
 

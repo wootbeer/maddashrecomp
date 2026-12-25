@@ -69,6 +69,9 @@ void mdr_mixer_set_paused(bool on);
 /* The output setting changed (Stereo, Headphones, 5.1, 7.1): reopens the
  * device with two, six or eight channels as needed. */
 void mdr_mixer_apply_output(void);
+/* Once a frame, on the window's thread: opens the sound output once there
+ * is a device, if there was none. */
+void mdr_mixer_poll(void);
 /* Hold the mixer between two blocks while several settings change, so they
  * are heard together (CommitDeferredSettings); then let it go on. */
 void mdr_mixer_hold(bool on);
