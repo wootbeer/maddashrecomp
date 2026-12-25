@@ -21,6 +21,8 @@
   game then waited for.
 - Importing a damaged or wrong disc image no longer deletes the game files
   already there: the new copy is checked before it replaces them.
+- Command line: a setting given twice is no longer saved, and a long
+  `--lsfg-dll` path is no longer cut off.
 
 ## 0.2.0
 
