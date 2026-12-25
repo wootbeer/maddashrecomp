@@ -483,7 +483,7 @@ static void read_port(int port, pad_state *s)
             any |= s->analog[i] > 30;
         for (int i = 0; i < 4; i++)
             any |= s->thumb[i] > 8000 || s->thumb[i] < -8000;
-        if (mdr_overlay_blocks_input(any))
+        if (mdr_overlay_blocks_input(port, any))
             memset(s, 0, sizeof *s);
     }
 }

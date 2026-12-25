@@ -25,6 +25,8 @@
   `--lsfg-dll` path is no longer cut off.
 - Windows: the log is written when the folder's name has accents or
   non-Latin letters.
+- The button that closes the options menu no longer reaches the game when
+  a second controller is idle.
 
 ## 0.2.0
 

@@ -43,7 +43,7 @@ void mdr_overlay_save_bmp(const char *path);
  * pad. Blocks while the menu is open and, after it closes, until every key and
  * button the game reads is released, so the press that closed it does not
  * reach the game. any_pressed: the game's pad state has anything held. */
-bool mdr_overlay_blocks_input(bool any_pressed);
+bool mdr_overlay_blocks_input(int port, bool any_pressed);
 
 /* The launcher (main.c, before the game starts): the same menu, with Start
  * game, the game files, graphics and fullscreen, and Exit; Close and F1 do
