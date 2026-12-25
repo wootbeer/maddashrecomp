@@ -45,3 +45,22 @@ TryEnterCriticalSection in the old boot's thread, the new boot using the
 lock meanwhile): the old 0047 hangs at the first reboot, the new one goes
 through four. Also passed: an old thread giving a lock back across the
 reboot, and the rebooting thread holding one. Not yet run in the game.
+
+## Nine more (25 December, all taken)
+
+Each confirmed in our own code first; host tests fail on the old code and
+pass on the new where one was possible (1, 2, 4-9). Changed from Loons':
+
+- First start: `--boot` still searches when the settings name a folder that
+  is gone, and the launcher searches once a run, so an image that does not
+  work is not imported again at each pick.
+- A setting given twice reuses its one record; Loons blanks the old one.
+- The sound's retry also covers a change of output that fails to open, and
+  backs off when SDL's audio cannot be started at all.
+- A save while Assign players waits for player 1 writes the players from
+  before without ending the assignment.
+- A controller found by its model is stored only if the player was not
+  assigned anew meanwhile.
+
+The Windows log and crash message in a non-Latin folder (3) are only built
+with mingw, not run.
