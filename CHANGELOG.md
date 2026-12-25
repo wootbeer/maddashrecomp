@@ -23,6 +23,8 @@
   already there: the new copy is checked before it replaces them.
 - Command line: a setting given twice is no longer saved, and a long
   `--lsfg-dll` path is no longer cut off.
+- Windows: the log is written when the folder's name has accents or
+  non-Latin letters.
 
 ## 0.2.0
 

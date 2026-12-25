@@ -175,6 +175,13 @@ void mdr_save_dir(char *out, size_t len)
 }
 
 
+#ifdef _WIN32
+wchar_t *mdr_wide(const char *utf8)
+{
+    return (wchar_t *)SDL_iconv_string("UTF-16LE", "UTF-8", utf8, SDL_strlen(utf8) + 1);
+}
+#endif
+
 static void config_path(char *out, size_t len)
 {
     snprintf(out, len, "%s%s", mdr_data_dir(), CONFIG_NAME);

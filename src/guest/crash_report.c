@@ -188,7 +188,9 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
         char msg[MDR_PATH_MAX + 256];
         snprintf(msg, sizeof msg, "Mad Dash Recomp crashed.\n\nThe details are in\n%s\n\n"
                  "Please attach that file when you report it.", mdr_log_file);
-        MessageBoxA(NULL, msg, "Mad Dash Recomp", MB_OK | MB_ICONERROR | MB_TOPMOST);
+        wchar_t *wide = mdr_wide(msg);      /* the path is UTF-8 */
+        if (wide)
+            MessageBoxW(NULL, wide, L"Mad Dash Recomp", MB_OK | MB_ICONERROR | MB_TOPMOST);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }

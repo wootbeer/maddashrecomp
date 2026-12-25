@@ -217,8 +217,11 @@ static void remove_running_marker(void)
 static bool open_log(const char *path, bool append)
 {
 #ifdef _WIN32
-    int fd = _open(path, _O_WRONLY | _O_CREAT | (append ? _O_APPEND : _O_TRUNC) | _O_BINARY,
-                   _S_IREAD | _S_IWRITE);
+    wchar_t *wide = mdr_wide(path);     /* _open takes the system's own code page */
+    int fd = wide ? _wopen(wide, _O_WRONLY | _O_CREAT | (append ? _O_APPEND : _O_TRUNC) | _O_BINARY,
+                           _S_IREAD | _S_IWRITE) : -1;
+
+    SDL_free(wide);
 #else
     int fd = open(path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
 #endif

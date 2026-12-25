@@ -133,6 +133,11 @@ extern char mdr_log_file[MDR_PATH_MAX];
  * without a trailing separator. */
 void mdr_save_dir(char *out, size_t len);
 
+#ifdef _WIN32
+/* A path or message of ours (UTF-8) for a Windows call; SDL_free it. */
+wchar_t *mdr_wide(const char *utf8);
+#endif
+
 bool mdr_config_load(mdr_config *cfg);
 bool mdr_config_save(const mdr_config *cfg);
 
