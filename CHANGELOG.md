@@ -23,7 +23,7 @@
   already there: the new copy is checked before it replaces them.
 - Command line: a setting given twice is no longer saved, and a long
   `--lsfg-dll` path is no longer cut off.
-- Windows: the log is written when the folder's name has accents or
+- Windows: the logs are written when the folder's name has accents or
   non-Latin letters.
 - The button that closes the options menu no longer reaches the game when
   a second controller is idle.

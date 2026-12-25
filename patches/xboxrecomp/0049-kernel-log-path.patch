@@ -4,7 +4,7 @@
  /* Initialize the thunk table - must be called before game code runs */
  void xbox_kernel_init(void);
  void xbox_kernel_shutdown(void);
-+/* Where xbox_kernel_init writes its log (copied; NULL or never called:
++/* Where xbox_kernel_init writes its log (UTF-8, copied; NULL or never called:
 + * xbox_kernel.log in the working directory). Call it before init. */
 +void xbox_kernel_set_log_path(const char *path);
  
@@ -39,12 +39,21 @@
  /* ============================================================================
   * xbox_kernel_init - Initialize the kernel replacement layer
   *
-@@ -403,7 +416,7 @@ void xbox_kernel_init(void)
+@@ -403,7 +416,16 @@ void xbox_kernel_init(void)
      g_log_cs_init = TRUE;
  
      /* Try to open log file, fall back to stderr */
 -    g_log_file = fopen("xbox_kernel.log", "w");
-+    g_log_file = fopen(g_log_path[0] ? g_log_path : "xbox_kernel.log", "w");
++#ifdef _WIN32
++    if (g_log_path[0]) {
++        WCHAR wide[1024];
++        g_log_file = MultiByteToWideChar(CP_UTF8, 0, g_log_path, -1, wide, 1024)
++                         ? _wfopen(wide, L"w") : NULL;
++    } else
++#endif
++    {
++        g_log_file = fopen(g_log_path[0] ? g_log_path : "xbox_kernel.log", "w");
++    }
  
      /* Set log level from environment variable if present */
      const char* log_env = getenv("XBOX_LOG_LEVEL");

@@ -64,3 +64,7 @@ pass on the new where one was possible (1, 2, 4-9). Changed from Loons':
 
 The Windows log and crash message in a non-Latin folder (3) are only built
 with mingw, not run.
+
+A check afterwards found the kernel layer's log (`xbox_kernel.log`) with the
+same fault as 3: fixed in patch 0049. Orta Recomp's 0046 is the same patch
+and has it too.
