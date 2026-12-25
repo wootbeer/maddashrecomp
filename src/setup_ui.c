@@ -202,10 +202,13 @@ bool mdr_setup_run(mdr_config *cfg, mdr_game_check *check, SDL_Window *window, S
     SDL_strlcpy(title, u.window ? SDL_GetWindowTitle(u.window) : WINDOW_TITLE, sizeof title);
     draw(&u, -1);
 
-    /* Files found on their own only on a first start: from the launcher
-     * the player asked to choose, and the search would find the files
-     * already in use (the app's game folder) and return at once. */
-    if (!u.borrowed) {
+    /* Files found on their own only on a first start: later the player
+     * asked to choose, and the search would find the files already in use
+     * (the app's game folder) and return at once. Once a run from the
+     * launcher, so that one found but unusable is not tried at each pick. */
+    static bool looked;
+    if (!u.borrowed || (!cfg->game_dir[0] && !looked)) {
+        looked = true;
         char found[MDR_PATH_MAX], err[1024] = "";
         bool is_iso;
 

@@ -27,6 +27,8 @@
   non-Latin letters.
 - The button that closes the options menu no longer reaches the game when
   a second controller is idle.
+- On a first start, a `game` folder or a single disc image next to the
+  program is found and used without asking.
 
 ## 0.2.0
 
