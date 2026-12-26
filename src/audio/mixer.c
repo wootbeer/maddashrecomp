@@ -885,11 +885,10 @@ static void chain(float bins[][COLUMNS], int frames)
  * silent (-50 to -65 dB) as it is. A sudden peak is held under 0.98 within
  * the block's first 16 samples.
  *
- * NIGHT_MIDDLE should be about the level of the game's music, which is then
- * left as it is. An estimate for now: Mad Dash's races peak at -13 dBFS in
- * the median second (Windows logs), some 10 dB over their level. The
- * MDR_AUDIO_STATS line gives the level itself. */
-#define NIGHT_MIDDLE (-23.0f)
+ * NIGHT_MIDDLE is the level left as it is: a race's median second, -27.2 dB
+ * by the MDR_AUDIO_STATS line over the last 53 s of one on Windows (half of
+ * them -30 to -26; the front end is at -20 to -24). */
+#define NIGHT_MIDDLE (-27.0f)
 #define NIGHT_BLOCK  96
 
 static float night_power, night_gain_now = 1.0f;

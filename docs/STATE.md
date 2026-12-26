@@ -92,8 +92,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    -10 to -12 dBFS (highest -5.8), reverb only where the level sets a
    room, no warnings. Deferred 3D settings now wait for the game's
    commit (facts), not yet heard. Night mode (`mixer.c`, off by
-   default) needs its middle set: NIGHT_MIDDLE -23 dB is a guess from the
-   peaks; `MDR_AUDIO_STATS=1` over a race now logs the level. Head size and 7.1 output (sides
+   default) has its middle at a race's logged level, -27 dB; not yet
+   heard. Head size and 7.1 output (sides
    from 3D sounds only) are in too, neither heard. Open: 5.1, the menus' ambience
    against the music. 3936's per-bin code puts the front share on a 3D
    voice's bins 6 and 8, not 6-7 (facts); we keep 6-7.
