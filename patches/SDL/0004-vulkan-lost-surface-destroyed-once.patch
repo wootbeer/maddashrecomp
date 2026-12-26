@@ -1,0 +1,25 @@
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+index d404048..6e13222 100644
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -10241,10 +10241,20 @@ static bool VULKAN_INTERNAL_AcquireSwapchainTexture(
+         SDL_VideoDevice *videoDevice = SDL_GetVideoDevice();
+         SDL_assert(videoDevice);
+         SDL_assert(videoDevice->Vulkan_CreateSurface);
++        /* Mad Dash Recomp (patches/SDL/0004): the swapchain goes before its
++         * surface, and the surface is forgotten once destroyed: without a
++         * window (Android, on the way to the background) a new one cannot be
++         * made, and the next call destroyed the old one again and crashed. */
++        if (!VULKAN_Wait((SDL_GPURenderer *)renderer)) {
++            return false;
++        }
++        VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
++        windowData->needsSwapchainRecreate = true;
+         renderer->vkDestroySurfaceKHR(
+                 renderer->instance,
+                 windowData->surface,
+                 NULL);
++        windowData->surface = VK_NULL_HANDLE;
+         if (!videoDevice->Vulkan_CreateSurface(
+                 videoDevice,
+                 windowData->window,

@@ -18,6 +18,7 @@
 
 - Android: the game pauses while the app is in the background and goes on
   where it was when you come back. It used to run on out of sight.
+- Android: coming back to the app during a race could crash it.
 - A rare hang (0 fps) as a level loads: the game restarts itself for each
   one, and a thread left over from before could keep a lock the restarted
   game then waited for.

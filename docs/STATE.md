@@ -147,7 +147,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    SDL (two draws in three). Release prep (a7bdd07): README Android
    section, review fixes; the APK is built and signed on the owner's PC
    (android/README "Release build"): CI cannot build it (gen/ comes from
-   the disc).
+   the disc). In the background the game is held as the menu holds it
+   (renderer.c background_watch); a lost window: patches/SDL/0004.
 
 ## Testing
 
