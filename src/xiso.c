@@ -14,9 +14,11 @@
  * untrusted input: every offset is bounds-checked and names are filtered.
  *
  * The image is a plain file (.iso, .xiso) or a CHD (MAME's compressed hunks
- * of data, read with libchdr: chdman createdvd or createraw of such an
- * image). A CHD holds the same bytes in hunks of hunkbytes; one hunk is
- * decoded at a time and kept for the reads after it.
+ * of data, read with libchdr: chdman createdvd, createraw or createcd of such
+ * an image). A CHD holds the same bytes in hunks of hunkbytes; one hunk is
+ * decoded at a time and kept for the reads after it. createcd puts each
+ * 2048-byte sector in a CD frame of 2448 bytes (2352 of sector, 96 of
+ * subcode): only the sectors' data is read from those.
  */
 
 #include "xiso.h"
@@ -30,6 +32,7 @@
 #define SECTOR        2048u
 #define MAGIC         "MICROSOFT*XBOX*MEDIA"
 #define MAGIC_LEN     20
+#define CD_FRAME      2448u
 #define MAX_DEPTH     32
 #define MAX_ENTRIES   200000
 #define MAX_DIR_SIZE  (16u * 1024u * 1024u)
@@ -44,7 +47,9 @@ struct mdr_xiso {
     chd_file     *chd;
     uint8_t      *hunk;         /* the CHD's last decoded hunk */
     uint32_t      hunk_bytes, hunk_count, hunk_at;
-    uint64_t      chd_size;
+    bool          cd;           /* a CHD of CD frames ... */
+    uint32_t      cd_skip;      /* ... and where in each the data starts */
+    uint64_t      chd_size;     /* of the data, without the frames' rest */
     uint64_t      partition;
     uint32_t      root_sector, root_size;
     int           entries_seen;
@@ -64,8 +69,9 @@ static bool read_at(mdr_xiso *iso, uint64_t offset, void *buf, size_t len)
         return false;
     }
     while (len) {
-        uint32_t h = (uint32_t)(offset / iso->hunk_bytes), in = (uint32_t)(offset % iso->hunk_bytes);
-        size_t n = SDL_min(len, (size_t)(iso->hunk_bytes - in));
+        uint64_t at = iso->cd ? offset / SECTOR * CD_FRAME + iso->cd_skip + offset % SECTOR : offset;
+        uint32_t h = (uint32_t)(at / iso->hunk_bytes), in = (uint32_t)(at % iso->hunk_bytes);
+        size_t n = SDL_min(len, (size_t)(iso->cd ? SECTOR - offset % SECTOR : iso->hunk_bytes - in));
         if (h != iso->hunk_at) {
             chd_error e = chd_read(iso->chd, h, iso->hunk);
             if (e != CHDERR_NONE) {
@@ -109,8 +115,7 @@ static int chd_io_seek(void *io, int64_t offset, int whence)
 
 static const core_file_callbacks chd_io = { chd_io_size, chd_io_read, chd_io_close, chd_io_seek };
 
-/* A CHD starts with "MComprHD". CD CHDs (createcd: 2352-byte sectors and
- * subcode in 2448-byte units) are not Xbox discs. */
+/* A CHD starts with "MComprHD". */
 static bool open_chd(mdr_xiso *iso, SDL_IOStream *io, char *err, size_t err_len)
 {
     const chd_header *h;
@@ -121,13 +126,14 @@ static bool open_chd(mdr_xiso *iso, SDL_IOStream *io, char *err, size_t err_len)
         return false;
     }
     h = chd_get_header(iso->chd);
-    if (!h->hunkbytes || h->unitbytes == 2448) {
-        snprintf(err, err_len, "this CHD is a CD image, not an Xbox DVD (make it with chdman createdvd)");
+    iso->cd = h->unitbytes == CD_FRAME;
+    if (!h->hunkbytes || (iso->cd && h->hunkbytes % CD_FRAME != 0)) {
+        snprintf(err, err_len, "cannot open the CHD: unknown layout");
         return false;
     }
     iso->hunk_bytes = h->hunkbytes;
     iso->hunk_count = h->totalhunks;
-    iso->chd_size = h->logicalbytes;
+    iso->chd_size = iso->cd ? h->logicalbytes / CD_FRAME * SECTOR : h->logicalbytes;
     iso->hunk_at = UINT32_MAX;
     iso->hunk = SDL_malloc(h->hunkbytes);
     if (!iso->hunk) {
@@ -137,10 +143,27 @@ static bool open_chd(mdr_xiso *iso, SDL_IOStream *io, char *err, size_t err_len)
     return true;
 }
 
+/* The game partition's volume descriptor, at one of the known places. */
+static bool find_volume(mdr_xiso *iso)
+{
+    for (size_t i = 0; i < SDL_arraysize(partition_offsets); i++) {
+        uint8_t vd[0x800];
+
+        if (!read_at(iso, partition_offsets[i] + 32ull * SECTOR, vd, sizeof vd))
+            continue;
+        if (memcmp(vd, MAGIC, MAGIC_LEN) != 0 || memcmp(vd + 0x7EC, MAGIC, MAGIC_LEN) != 0)
+            continue;
+        iso->partition   = partition_offsets[i];
+        iso->root_sector = (uint32_t)vd[20] | vd[21] << 8 | vd[22] << 16 | (uint32_t)vd[23] << 24;
+        iso->root_size   = (uint32_t)vd[24] | vd[25] << 8 | vd[26] << 16 | (uint32_t)vd[27] << 24;
+        return true;
+    }
+    return false;
+}
+
 mdr_xiso *mdr_xiso_open(const char *path, char *err, size_t err_len)
 {
     mdr_xiso *iso = SDL_calloc(1, sizeof *iso);
-    size_t i;
 
     if (!iso) {
         snprintf(err, err_len, "out of memory");
@@ -170,19 +193,14 @@ mdr_xiso *mdr_xiso_open(const char *path, char *err, size_t err_len)
         }
     }
 
-    for (i = 0; i < SDL_arraysize(partition_offsets); i++) {
-        uint8_t vd[0x800];
-        uint64_t at = partition_offsets[i] + 32ull * SECTOR;
-
-        if (!read_at(iso, at, vd, sizeof vd))
-            continue;
-        if (memcmp(vd, MAGIC, MAGIC_LEN) != 0 || memcmp(vd + 0x7EC, MAGIC, MAGIC_LEN) != 0)
-            continue;
-        iso->partition   = partition_offsets[i];
-        iso->root_sector = (uint32_t)vd[20] | vd[21] << 8 | vd[22] << 16 | (uint32_t)vd[23] << 24;
-        iso->root_size   = (uint32_t)vd[24] | vd[25] << 8 | vd[26] << 16 | (uint32_t)vd[27] << 24;
+    if (find_volume(iso))
         return iso;
-    }
+    /* Raw CD sectors: the data after the sync and header (mode 1), or after
+     * those and the subheader (mode 2). */
+    if (iso->cd)
+        for (iso->cd_skip = 16; iso->cd_skip <= 24; iso->cd_skip += 8)
+            if (find_volume(iso))
+                return iso;
 
     snprintf(err, err_len, "not an Xbox disc image (no XDVDFS volume found)");
     mdr_xiso_close(iso);

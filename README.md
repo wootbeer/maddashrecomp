@@ -57,7 +57,7 @@ For Windows, Linux / Steam Deck (Linux is untested so far) and Android
 You need Mad Dash Racing (USA), either:
 
 - a disc image (`.iso`, `.xiso`, or a compressed `.chd` made with
-  `chdman createdvd`), or
+  `chdman createdvd` or `createcd`), or
 - a folder with the extracted game (`default.xbe` and its `media` folder).
 
 default.xbe SHA-256:
