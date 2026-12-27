@@ -1,5 +1,12 @@
 # Changelog
 
+## Next
+
+### Fixed
+
+- Very quick presses of a key, mouse button or controller button are no
+  longer missed.
+
 ## 0.3.0
 
 ### Added

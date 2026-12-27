@@ -51,6 +51,15 @@ void mdr_mouse_take(float *dx, float *dy);
 void mdr_mouse_set_captured(bool on);
 SDL_MouseButtonFlags mdr_mouse_buttons(void);    /* none while not captured */
 
+/* Quick taps: a press and release that both come between two of the game's
+ * reads were never seen, as a read looks only at what is held then. Each
+ * press is noted as SDL takes it (an event watch), and a read takes the
+ * notes: held or tapped is pressed, so a tap is pressed for one read. */
+void mdr_input_watch_taps(void);                /* start noting (once) */
+void mdr_input_take_kb_taps(bool keys[SDL_SCANCODE_COUNT], SDL_MouseButtonFlags *mouse);
+Uint32 mdr_input_take_pad_taps(SDL_Gamepad *g); /* bit n: SDL_GamepadButton n */
+void mdr_input_drop_taps(void);
+
 /* Local multiplayer (Gameplay > Local multiplayer, src/hle/input_hle.c):
  * which device plays each player. Assigned in the menu (Assign players):
  * each player in turn presses a button on their controller, or a key for

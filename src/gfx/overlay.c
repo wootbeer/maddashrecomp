@@ -210,6 +210,7 @@ static void set_open(bool on)
     if (open_ == on)
         return;
     open_ = on;
+    mdr_input_drop_taps();          /* the press that opened it is not the game's */
     dirty = true;
     quit_armed = false;
     if (on) {

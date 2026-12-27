@@ -117,6 +117,7 @@ static void input_init(void)
     ready = true;
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         SDL_Log("input: gamepads unavailable: %s", SDL_GetError());
+    mdr_input_watch_taps();
 }
 
 /* Which controllers and whether the keyboard play each port:
@@ -424,14 +425,30 @@ static void read_port(int port, pad_state *s)
         /* With Alt held, Enter is the fullscreen toggle (renderer.c), not a button. */
         bool alt = (SDL_GetModState() & SDL_KMOD_ALT) != 0;
         SDL_MouseButtonFlags mb = k ? mdr_mouse_buttons() : 0;
+        /* Pressed and let go since the last read (input_map.h): pressed for
+         * this one. The game finds its presses by comparing two reads (one
+         * for each pad an update, 0x000D42C0). */
+        bool key_taps[SDL_SCANCODE_COUNT] = { false };
+        SDL_MouseButtonFlags mouse_taps = 0;
+        Uint32 pad_taps[MAX_PADS];
+        if (kb)
+            mdr_input_take_kb_taps(key_taps, &mouse_taps);
+        for (int j = 0; j < port_npads[port]; j++)
+            pad_taps[j] = mdr_input_take_pad_taps(port_pads[port][j]);
+        mb |= mouse_taps;
         for (int i = 0; i < MDR_IN_COUNT; i++) {
             int level = 0;
-            for (int j = 0; j < port_npads[port]; j++)
+            for (int j = 0; j < port_npads[port]; j++) {
                 level = SDL_max(level, mdr_input_pad_level(port_pads[port][j], bind[i].pad));
+                if (bind[i].pad >= 0 && bind[i].pad < SDL_GAMEPAD_BUTTON_COUNT && (pad_taps[j] >> bind[i].pad & 1))
+                    level = 255;
+            }
             if (bind[i].mouse && (mb & SDL_BUTTON_MASK(bind[i].mouse)))
                 level = 255;
             if (k && bind[i].key != SDL_SCANCODE_UNKNOWN && k[bind[i].key] &&
                 !(alt && bind[i].key == SDL_SCANCODE_RETURN))
+                level = 255;
+            if (bind[i].key != SDL_SCANCODE_UNKNOWN && key_taps[bind[i].key])
                 level = 255;
             if (xb[i].ab >= 0) {
                 if (level > s->analog[xb[i].ab])

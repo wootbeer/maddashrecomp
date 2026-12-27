@@ -1,7 +1,7 @@
 # Current state
 
-v0.2.0 is published (Windows, Linux, Android); 0.3.0 is prepared (CHD, 7.1,
-night mode, head size, fixes: CHANGELOG.md); later work goes under "Next". The repository was set up from Orta
+v0.3.0 is published (Windows, Linux, Android; from c3f3080); later work goes
+under "Next" in CHANGELOG.md. The repository was set up from Orta
 Recomp (v0.1.15): launcher, game-file picker (ISO or folder), F1 menu,
 settings, renderer, mixer, crash reports, Android project and the 43
 xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
@@ -65,7 +65,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
   enable test: `docs/archive/loons-fixes-dec-2026.md`.
 - `src/hle/input_hle.c`: Orta's input on SDL3, re-addressed for XAPI 3911
   (XGetDevices, XInputOpen/Close/GetState; XGetDeviceChanges runs on the
-  masks it keeps current); no rumble (the game calls no XInputSetState).
+  masks it keeps current); no rumble (the game calls no XInputSetState);
+  quick taps kept for one read (`mdr_input_watch_taps`, input_map.c).
 - Not carried over: Orta's pd1 (second program), CRI/Sofdec and AIX (Mad
   Dash uses Bink), Orta's game hooks (widescreen, unlocks, difficulty, intro
   skip, launch guard), its wait trace.

@@ -4,6 +4,7 @@
  */
 
 #include "input_map.h"
+#include "gfx/overlay.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -59,6 +60,126 @@ SDL_MouseButtonFlags mdr_mouse_buttons(void)
         SDL_CompareAndSwapAtomicInt(&mouse_held, 2, 1);
     }
     return b;
+}
+
+/* When each was last pressed (ns; 0: not since it was taken). */
+#define TAP_PADS 8
+static SDL_SpinLock tap_lock;
+static Uint64 key_tap[SDL_SCANCODE_COUNT], mouse_tap[SDL_BUTTON_X2 + 1];
+static struct { SDL_JoystickID id; Uint64 at[SDL_GAMEPAD_BUTTON_COUNT]; } pad_tap[TAP_PADS];
+
+/* Older than this a press is forgotten: one made while the game does not
+ * read (a level loads) must not come out when it reads again. */
+#define TAP_NS SDL_MS_TO_NS(100)
+
+static bool tapped(Uint64 *at, Uint64 now)
+{
+    bool yes = *at && now - *at < TAP_NS;
+    *at = 0;
+    return yes;
+}
+
+void mdr_input_drop_taps(void)
+{
+    SDL_LockSpinlock(&tap_lock);
+    SDL_zeroa(key_tap);
+    SDL_zeroa(mouse_tap);
+    SDL_zeroa(pad_tap);
+    SDL_UnlockSpinlock(&tap_lock);
+}
+
+/* A watch, not the event loop: it runs as SDL changes its own state. Frame
+ * generation pumps events and leaves them queued (renderer.c), and a press
+ * noted that late could follow a read that had seen its release: pressed
+ * twice. */
+static bool SDLCALL tap_watch(void *unused, SDL_Event *ev)
+{
+    Uint64 now = SDL_GetTicksNS();
+
+    (void)unused;
+    switch (ev->type) {
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        mdr_input_drop_taps();
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        /* Alt+Enter is the fullscreen toggle (renderer.c), not a button. */
+        if (ev->key.repeat || mdr_overlay_open() || ev->key.scancode >= SDL_SCANCODE_COUNT ||
+            (ev->key.scancode == SDL_SCANCODE_RETURN && (ev->key.mod & SDL_KMOD_ALT)))
+            break;
+        SDL_LockSpinlock(&tap_lock);
+        key_tap[ev->key.scancode] = now;
+        SDL_UnlockSpinlock(&tap_lock);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        /* only once the game has the mouse and the click that took it is let go */
+        if (SDL_GetAtomicInt(&mouse_held) != 1 || mdr_overlay_open() || ev->button.which == SDL_TOUCH_MOUSEID ||
+            ev->button.button > SDL_BUTTON_X2)
+            break;
+        SDL_LockSpinlock(&tap_lock);
+        mouse_tap[ev->button.button] = now;
+        SDL_UnlockSpinlock(&tap_lock);
+        break;
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (mdr_overlay_open() || ev->gbutton.button >= SDL_GAMEPAD_BUTTON_COUNT)
+            break;
+        SDL_LockSpinlock(&tap_lock);
+        for (int pass = 0, done = 0; pass < 2 && !done; pass++)     /* its place, else a free one */
+            for (int i = 0; i < TAP_PADS && !done; i++)
+                if (pad_tap[i].id == (pass ? 0 : ev->gbutton.which)) {
+                    pad_tap[i].id = ev->gbutton.which;
+                    pad_tap[i].at[ev->gbutton.button] = now;
+                    done = 1;
+                }
+        SDL_UnlockSpinlock(&tap_lock);
+        break;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        SDL_LockSpinlock(&tap_lock);
+        for (int i = 0; i < TAP_PADS; i++)
+            if (pad_tap[i].id == ev->gdevice.which)
+                SDL_zero(pad_tap[i]);
+        SDL_UnlockSpinlock(&tap_lock);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+void mdr_input_watch_taps(void)
+{
+    SDL_AddEventWatch(tap_watch, NULL);
+}
+
+void mdr_input_take_kb_taps(bool keys[SDL_SCANCODE_COUNT], SDL_MouseButtonFlags *mouse)
+{
+    Uint64 now;
+
+    *mouse = 0;
+    SDL_LockSpinlock(&tap_lock);
+    now = SDL_GetTicksNS();         /* under the lock: never before a note */
+    for (int i = 0; i < SDL_SCANCODE_COUNT; i++)
+        keys[i] = tapped(&key_tap[i], now);
+    for (int i = 1; i <= SDL_BUTTON_X2; i++)
+        if (tapped(&mouse_tap[i], now))
+            *mouse |= SDL_BUTTON_MASK(i);
+    SDL_UnlockSpinlock(&tap_lock);
+}
+
+Uint32 mdr_input_take_pad_taps(SDL_Gamepad *g)
+{
+    SDL_JoystickID id = SDL_GetGamepadID(g);
+    Uint32 bits = 0;
+    Uint64 now;
+
+    SDL_LockSpinlock(&tap_lock);
+    now = SDL_GetTicksNS();
+    for (int i = 0; id && i < TAP_PADS; i++)
+        if (pad_tap[i].id == id)
+            for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++)
+                if (tapped(&pad_tap[i].at[b], now))
+                    bits |= 1u << b;
+    SDL_UnlockSpinlock(&tap_lock);
+    return bits;
 }
 
 static const char *const mouse_names[] = { "-", "left", "middle", "right", "x1", "x2" };
