@@ -6,6 +6,9 @@
 
 - Very quick presses of a key, mouse button or controller button are no
   longer missed.
+- Android: the picture could stay at the size the screen had before the
+  system bars hid (bars at the sides, stretched), if they hid just as the
+  game's window was set up.
 
 ## 0.3.0
 

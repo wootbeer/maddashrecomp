@@ -5739,6 +5739,22 @@ static void present_to_window(SDL_GPUCommandBuffer *cmd)
         main_wait_ns += SDL_GetTicksNS() - t0;
         if (!ok || !swap)
             return;
+#ifdef __ANDROID__
+        if (!ls_draw) {     /* the picture's size against the window's, for shared logs (patches/SDL/0005) */
+            static Uint32 was_w, was_h;
+            static int was_ww, was_wh;
+            int ww = 0, wh = 0;
+            SDL_GetWindowSizeInPixels(window, &ww, &wh);
+            if (sw != was_w || sh != was_h || ww != was_ww || wh != was_wh) {
+                SDL_Log("gfx: pictures %ux%u, window %dx%d%s", sw, sh, ww, wh,
+                        (int)sw == ww && (int)sh == wh ? "" : ": they differ");
+                was_w = sw;
+                was_h = sh;
+                was_ww = ww;
+                was_wh = wh;
+            }
+        }
+#endif
     }
     {   /* The picture: the game's 4:3, or 16:9 in its widescreen mode. fit:
          * all of it, bars elsewhere -- also where the overlay goes, so it is

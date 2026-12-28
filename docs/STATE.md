@@ -149,7 +149,8 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    section, review fixes; the APK is built and signed on the owner's PC
    (android/README "Release build"): CI cannot build it (gen/ comes from
    the disc). In the background the game is held as the menu holds it
-   (renderer.c background_watch); a lost window: patches/SDL/0004.
+   (renderer.c background_watch); a lost window: patches/SDL/0004;
+   one resized while claimed: 0005 ("gfx: pictures WxH, window WxH").
 
 ## Testing
 

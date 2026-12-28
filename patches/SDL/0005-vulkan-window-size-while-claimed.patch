@@ -1,0 +1,37 @@
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+index 6e13222..d30f1e2 100644
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -10071,6 +10071,16 @@ static bool VULKAN_ClaimWindow(
+ 
+             SDL_AddWindowEventWatch(SDL_WINDOW_EVENT_WATCH_NORMAL, VULKAN_INTERNAL_OnWindowResize, window);
+ 
++#ifndef SDL_PLATFORM_APPLE
++            /* Mad Dash Recomp (patches/SDL/0005): the window may have changed
++             * since w and h were read, before anything watched for it (on
++             * Android, from another thread, as the system bars hide). */
++            int now_w = w, now_h = h;
++            if (SDL_GetWindowSizeInPixels(window, &now_w, &now_h) && (now_w != w || now_h != h)) {
++                windowData->needsSwapchainRecreate = true;
++            }
++#endif
++
+             return true;
+         } else if (createSwapchainResult == VULKAN_INTERNAL_TRY_AGAIN) {
+             windowData->needsSwapchainRecreate = true;
+@@ -10172,6 +10182,15 @@ static Uint32 VULKAN_INTERNAL_RecreateSwapchain(
+     VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
+ #else
+     VULKAN_INTERNAL_DestroySwapchainImage(renderer, windowData);
++#endif
++#ifndef SDL_PLATFORM_APPLE
++    /* Mad Dash Recomp (patches/SDL/0005): the size the window has now, not
++     * the one from the last event seen. */
++    int w = 0, h = 0;
++    if (SDL_GetWindowSizeInPixels(windowData->window, &w, &h) && w > 0 && h > 0) {
++        windowData->swapchainCreateWidth = w;
++        windowData->swapchainCreateHeight = h;
++    }
+ #endif
+     return VULKAN_INTERNAL_CreateSwapchain(renderer, windowData);
+ }
