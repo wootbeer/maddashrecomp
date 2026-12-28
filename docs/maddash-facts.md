@@ -149,10 +149,15 @@ default.xbe's (the only one recognised).
   (0x002878C5); a voice's immediate setting (0x00287B47, 0x00287B6F) and
   its start (0x00287959) commit what that voice holds; DoWork (0x00285579)
   commits nothing. dsound_hle.c does the same.
-- A shadow map: a 2048x1024 depth-only target at 0x00408000 (LIN_R5G6B5
-  format word, D16 compare: SHADOWFUNC 0x200/0x204/0x207 seen), at least
-  on the Windows run at 4x. The renderer draws it at the render scale up
-  to 4x (8192x4096), the game's size with shadows=low.
+- No off-screen render targets: the game draws to the back buffer only.
+  The library's SetRenderTarget (0x0023B330) is called by nothing but its
+  own device setup (0x00241200, 0x0023C20D) and Present (0x002470D0), the
+  game's own NV2A writers send no surface methods (0x0200-0x0214), and no
+  CopyRects is linked. So the renderer's targets[] stays empty: nothing in
+  src/hle/ calls mdr_gfx_set_target or mdr_gfx_copy_rect, and no log has a
+  "gfx: render target" line. Orta Recomp's freeing of unused targets (its
+  a612bf3) is not needed. (An earlier note here of a 2048x1024 shadow map
+  at 0x00408000 was wrong; "shadows=low" changes nothing in this game.)
 - Reverb: a table of 25 I3DL2 listener presets at 0x00301E40 (48 bytes
   each, the XDK's standard environments; index 0 off), the current index
   at 0x00336284. 0x00153840 sets an environment by index, 0x001537F0 the
