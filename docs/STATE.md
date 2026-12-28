@@ -150,7 +150,7 @@ xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
    (android/README "Release build"): CI cannot build it (gen/ comes from
    the disc). In the background the game is held as the menu holds it
    (renderer.c background_watch); a lost window: patches/SDL/0004;
-   one resized while claimed: 0005 ("gfx: pictures WxH, window WxH").
+   one resized while claimed or its swapchain made: 0005, 0006 ("gfx: pictures WxH, window WxH").
 
 ## Testing
 

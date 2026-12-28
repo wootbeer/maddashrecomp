@@ -1,0 +1,34 @@
+diff --git a/src/gpu/vulkan/SDL_gpu_vulkan.c b/src/gpu/vulkan/SDL_gpu_vulkan.c
+index d30f1e2..c42d639 100644
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -4645,6 +4645,12 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
+ 
+     windowData->frameCounter = 0;
+ 
++#ifndef SDL_PLATFORM_APPLE
++    // Mad Dash Recomp (patches/SDL/0006): the size this swapchain is made for
++    const Uint32 madeWidth = windowData->swapchainCreateWidth;
++    const Uint32 madeHeight = windowData->swapchainCreateHeight;
++#endif
++
+     if (!VULKAN_INTERNAL_QuerySwapchainSupport(
+             renderer,
+             renderer->physicalDevice,
+@@ -4941,6 +4947,16 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
+     }
+ 
+     windowData->needsSwapchainRecreate = false;
++
++#ifndef SDL_PLATFORM_APPLE
++    /* Mad Dash Recomp (patches/SDL/0006): a resize while it was made (on
++     * Android, from another thread) set the flag just cleared: made again. */
++    int now_w = 0, now_h = 0;
++    if (SDL_GetWindowSizeInPixels(windowData->window, &now_w, &now_h) && now_w > 0 && now_h > 0 &&
++        ((Uint32)now_w != madeWidth || (Uint32)now_h != madeHeight)) {
++        windowData->needsSwapchainRecreate = true;
++    }
++#endif
+     return true;
+ }
+ 
