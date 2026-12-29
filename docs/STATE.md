@@ -1,7 +1,8 @@
 # Current state
 
-v0.3.0 is published (Windows, Linux, Android; from c3f3080); later work goes
-under "Next" in CHANGELOG.md. The repository was set up from Orta
+v0.3.0 is published (Windows, Linux, Android; from c3f3080); 0.3.1 (quick
+taps, Android window size) is prepared; later work goes under "Next" in
+CHANGELOG.md. The repository was set up from Orta
 Recomp (v0.1.15): launcher, game-file picker (ISO or folder), F1 menu,
 settings, renderer, mixer, crash reports, Android project and the 43
 xboxrecomp patches, renamed for Mad Dash (`MadDashRecomp`,
